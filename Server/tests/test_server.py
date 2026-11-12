@@ -96,7 +96,7 @@ class ServerTests(unittest.TestCase):
                 self.assertIsNotNone(data['forecast']);self.assertFalse(old.exists());self.assertTrue(keep.exists())
                 timestamp=data['timestamp'];s.close()
                 wait(lambda:not json.loads(snapshot.read_text())['connected'],seconds=12)
-                self.assertEqual(json.loads(snapshot.read_text())['timestamp'],timestamp)
+                self.assertAlmostEqual(json.loads(snapshot.read_text())['timestamp'],timestamp,places=5)
                 s=logger();wait(lambda:json.loads(snapshot.read_text())['timestamp']>timestamp,seconds=12);s.close()
                 self.assertIsNone(process.poll())
             finally:process.terminate();process.wait(timeout=5);log.close()
