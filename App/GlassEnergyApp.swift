@@ -3,33 +3,69 @@ import WidgetKit
 
 @MainActor final class EnergyModel: ObservableObject {
     @Published var snapshot = SharedStore.load()
-    @Published var status = "Подключитесь к домашнему Wi‑Fi"
+    @Published var status = "Подключите сервер или домашний Wi‑Fi"
     @Published var widgetError: String?
     @Published var connected = false
     let collector = LocalCollector()
     private var widgetReload = Date.distantPast
+    private var cloudTask: Task<Void, Never>?
+    private var generation = UUID()
     init() {
         collector.onStatus = { [weak self] text in self?.status = text }
-        collector.onSnapshot = { [weak self] snapshot in
-            guard let self else { return }
-            self.snapshot = snapshot
-            do { try SharedStore.save(snapshot); self.widgetError = nil }
-            catch { self.widgetError = error.localizedDescription }
-            if Date().timeIntervalSince(self.widgetReload) >= 30 {
-                self.widgetReload = Date(); WidgetCenter.shared.reloadAllTimelines()
-            }
+        collector.onSnapshot = { [weak self] snapshot in self?.receive(snapshot) }
+    }
+    private func receive(_ sample: EnergySnapshot) {
+        snapshot = sample
+        do {
+            try SharedStore.save(sample)
+            widgetError = SharedStore.directory == nil ? "Общее хранилище недоступно: приложение работает, но настройки виджету не переданы. Проверьте App Groups при подписи." : nil
+        } catch { widgetError = error.localizedDescription }
+        if Date().timeIntervalSince(widgetReload) >= 30 {
+            widgetReload = Date(); WidgetCenter.shared.reloadAllTimelines()
         }
     }
     func connect(ip: String, pn: String) {
+        stop(); SharedStore.disableCloud()
         snapshot = nil; connected = true; collector.start(ip: ip, pn: pn)
     }
+    func connectCloud(code: String) -> Bool {
+        do {
+            let config = try CloudConfig.parse(code)
+            try SharedStore.saveCloudConfig(config)
+            startCloud(config); WidgetCenter.shared.reloadAllTimelines()
+            return true
+        } catch { status = error.localizedDescription; return false }
+    }
+    private func startCloud(_ config: CloudConfig) {
+        stop(); connected = true; status = "Подключаемся к серверу…"
+        let run = UUID(); generation = run
+        cloudTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    let fresh = try await CloudClient.fetch(config)
+                    guard let self, self.generation == run, !Task.isCancelled else { return }
+                    if let fresh {
+                        self.receive(fresh)
+                        self.status = fresh.stale() ? "Сервер на связи · ждём свежие данные логгера" : "На связи · сервер"
+                    } else { self.status = "Сервер на связи · ожидаем логгер"; self.snapshot = nil }
+                } catch {
+                    guard let self, self.generation == run, !Task.isCancelled else { return }
+                    self.status = "Сервер недоступен · показано последнее измерение"
+                }
+                do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
+            }
+        }
+    }
+    func resume() {
+        if let config = SharedStore.loadCloudConfig(), config.enabled { startCloud(config) }
+    }
     func stop() {
-        collector.stop(); connected = false; status = "Подключение остановлено"
+        generation = UUID(); cloudTask?.cancel(); cloudTask = nil
+        collector.stop(); connected = false; status = "Обновление экрана остановлено"
         WidgetCenter.shared.reloadAllTimelines()
     }
     func demo() {
         stop(); snapshot = .preview; status = "Демонстрация · не текущие показания"
-        // Demonstration values never overwrite the widget's real snapshot.
     }
 }
 @main struct GlassEnergyApp: App {
@@ -37,8 +73,9 @@ import WidgetKit
     @Environment(\.scenePhase) private var phase
     var body: some Scene {
         WindowGroup { DashboardView().environmentObject(model).preferredColorScheme(.dark).tint(.energyOrange) }
-            .onChange(of: phase) { _, phase in
+            .onChange(of: phase, initial: true) { _, phase in
                 if phase == .background { model.stop() }
+                if phase == .active { model.resume() }
             }
     }
 }
@@ -66,8 +103,8 @@ struct DashboardView: View {
                         } else {
                             EnergyCard {
                                 VStack(alignment: .leading, spacing: 12) {
-                                    Text("Подключение без сервера").font(.headline)
-                                    Text("Закройте Glass Energy на ПК. Подключите iPhone к тому же Wi‑Fi, что и инвертор.").font(.subheadline).foregroundStyle(.secondary)
+                                    Text("Данные дома и вне дома").font(.headline)
+                                    Text("Добавьте код из установщика VPS для работы через интернет или выберите прямой домашний Wi‑Fi.").font(.subheadline).foregroundStyle(.secondary)
                                     Button("Настроить подключение") { settings = true }.buttonStyle(.borderedProminent).foregroundStyle(.black)
                                 }
                             }
@@ -86,7 +123,7 @@ struct DashboardView: View {
                             metric("Температура", key: "inverter_temperature", unit: "°C")
                         }
                         if let error = model.widgetError { Text(error).font(.caption).foregroundStyle(.secondary) }
-                        Text("Без сервера виджет показывает последнее измерение из открытого приложения. После сворачивания соединение останавливается.").font(.caption).foregroundStyle(.secondary).padding(.vertical, 8)
+                        Text("В режиме сервера виджет запрашивает показания самостоятельно. Частотой обновления управляет iOS. В прямом Wi‑Fi-режиме доступен последний снимок из приложения.").font(.caption).foregroundStyle(.secondary).padding(.vertical, 8)
                     }.padding(18).frame(maxWidth: 620).frame(maxWidth: .infinity)
                 }.background(Color.energyBackground)
             }.toolbar(.hidden, for: .navigationBar)
@@ -127,24 +164,36 @@ struct ConnectionSettings: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("loggerIP") private var ip = "192.168.0.119"
     @AppStorage("loggerPN") private var pn = "E50000253990808091"
+    @State private var cloudCode = ""
     var body: some View {
         NavigationStack {
             Form {
+                Section("Сервер · через интернет") {
+                    SecureField("Код GLASS1 из установщика", text: $cloudCode).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("Подключить сервер") { if model.connectCloud(code: cloudCode) { cloudCode = ""; dismiss() } }
+                    if let config = SharedStore.loadCloudConfig() {
+                        Text(config.enabled ? "Сервер сохранён" : "Сервер сохранён, выбран локальный режим").font(.caption).foregroundStyle(.secondary)
+                        Button("Использовать сохранённый сервер") {
+                            var enabled = config; enabled.enabled = true
+                            do { try SharedStore.saveCloudConfig(enabled); model.resume(); dismiss() }
+                            catch { model.status = error.localizedDescription }
+                        }
+                    }
+                    Text("Код содержит адрес, ключ доступа и отпечаток TLS-сертификата. Храните его как пароль. Телефон не переключает логгер с VPS.").font(.caption).foregroundStyle(.secondary)
+                }
                 Section("Домашний Wi‑Fi · без VPS") {
                     TextField("IP логгера", text: $ip).keyboardType(.decimalPad)
                     TextField("Номер модуля", text: $pn).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Text("TCP-порт телефона: 8899. Интернет не требуется; iPhone и логгер должны видеть друг друга в одной сети.").font(.caption).foregroundStyle(.secondary)
-                }
-                Section {
-                    Text("Подключение переключит логгер с ПК или VPS на iPhone. Сначала закройте прежнюю программу и разрешите доступ к локальной сети.").font(.subheadline)
-                    Button("Подключить к iPhone") { model.connect(ip: ip.trimmingCharacters(in: .whitespaces), pn: pn.trimmingCharacters(in: .whitespaces)); dismiss() }
-                    Button("Остановить соединение") { model.stop(); dismiss() }
+                    Text("Прямое подключение переключит логгер с сервера на iPhone. Обновление работает только при открытом приложении.").font(.caption).foregroundStyle(.secondary)
+                    Button("Переключить логгер на iPhone") { model.connect(ip: ip.trimmingCharacters(in: .whitespaces), pn: pn.trimmingCharacters(in: .whitespaces)); dismiss() }
                 }
                 Section("Виджет") {
-                    Text("Добавьте «Glass Energy» на экран Домой. Маленький виджет показывает резерв, большой — резерв и потоки. Чтобы обновить показания без сервера, откройте приложение и подключитесь.")
-                    Text("Для передачи данных виджету оба компонента должны быть подписаны с одной App Group. Если AltStore изменит её идентификатор, потребуется согласовать настройки подписи проекта.").font(.caption).foregroundStyle(.secondary)
+                    Text("С сервером виджет получает данные даже при закрытом приложении. Обновления не ежесекундные: график определяет iOS, ориентировочно раз в 15–60 минут. Время измерения всегда указано.")
+                    Text("Добавьте Glass Energy на экран Домой. В большом размере видны резерв и потоки энергии.").font(.caption).foregroundStyle(.secondary)
                 }
-                Section { Button("Посмотреть демонстрацию") { model.demo(); dismiss() } }
+                Section { Button("Остановить обновление экрана") { model.stop(); dismiss() }
+                    Button("Посмотреть демонстрацию") { model.demo(); dismiss() } }
+                if !model.status.isEmpty { Section { Text(model.status).font(.caption) } }
             }.navigationTitle("Подключение").navigationBarTitleDisplayMode(.inline)
              .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } } }
         }.preferredColorScheme(.dark)

@@ -1,0 +1,58 @@
+import Foundation
+
+struct CloudConfig: Codable {
+    var url: String
+    var token: String
+    var certificateSHA256: String
+    var enabled: Bool = true
+    func validated() throws -> CloudConfig {
+        guard let endpoint = URL(string: url), endpoint.scheme?.lowercased() == "https",
+              let host = endpoint.host, !host.isEmpty, endpoint.user == nil, endpoint.password == nil,
+              endpoint.query == nil, endpoint.fragment == nil, endpoint.path == "/v1/snapshot",
+              (32...256).contains(token.utf8.count), token.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else {
+            throw ProtocolError.invalid("Неверный код подключения к серверу")
+        }
+        let pin = certificateSHA256.lowercased().replacingOccurrences(of: ":", with: "")
+        guard pin.count == 64, pin.range(of: "^[a-f0-9]+$", options: .regularExpression) != nil else {
+            throw ProtocolError.invalid("В коде нет отпечатка сертификата сервера")
+        }
+        var config = self; config.certificateSHA256 = pin
+        return config
+    }
+    static func parse(_ code: String) throws -> CloudConfig {
+        let text = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count <= 4096, text.hasPrefix("GLASS1.") else { throw ProtocolError.invalid("Вставьте код GLASS1 из установщика VPS") }
+        var base64 = String(text.dropFirst(7)).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        base64 += String(repeating: "=", count: (4-base64.count%4)%4)
+        guard let data = Data(base64Encoded: base64) else { throw ProtocolError.invalid("Код подключения повреждён") }
+        var config = try JSONDecoder().decode(Self.self, from: data).validated();config.enabled = true
+        return config
+    }
+}
+struct CloudPayload: Decodable {
+    var schema_version: Int
+    var timestamp: Double?
+    var connected: Bool
+    var fresh: Bool
+    var values: [String: Double]
+    var forecast: Forecast?
+    struct Forecast: Decodable {
+        var runtime_minutes: Double?
+        var charge_minutes: Double?
+        var runtime_scenario: Bool
+        var charge_scenario: Bool
+    }
+    func snapshot(now: Date = Date()) throws -> EnergySnapshot? {
+        guard schema_version == 1 else { throw ProtocolError.invalid("Неподдерживаемая версия API сервера") }
+        guard let timestamp else { return nil }
+        guard timestamp.isFinite, timestamp > 0, timestamp <= now.timeIntervalSince1970+60,
+              values.values.allSatisfy({ $0.isFinite }) else { throw ProtocolError.invalid("Некорректные показания сервера") }
+        var snapshot = EnergySnapshot(timestamp: Date(timeIntervalSince1970: timestamp), values: values)
+        snapshot.runtimeMinutes = forecast?.runtime_minutes.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        snapshot.chargeMinutes = forecast?.charge_minutes.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        snapshot.runtimeScenario = forecast?.runtime_scenario ?? true
+        snapshot.chargeScenario = forecast?.charge_scenario ?? true
+        snapshot.cloudConnected = connected && fresh
+        return snapshot
+    }
+}

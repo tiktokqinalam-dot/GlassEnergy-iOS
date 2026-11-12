@@ -8,13 +8,14 @@ struct EnergySnapshot: Codable {
     var runtimeScenario: Bool = true
     var chargeScenario: Bool = true
     var demo: Bool = false
+    var cloudConnected: Bool? = nil
     func value(_ key: String) -> Double? { values[key].flatMap { $0.isFinite ? $0 : nil } }
     var percent: Double? { value("battery_percent").flatMap { (0...100).contains($0) ? $0 : nil } }
     var batteryPower: Double { value("battery_average_power") ?? 0 }
     var status: String {
         batteryPower < -20 ? "Питает ваш дом" : batteryPower > 20 ? "Батарея заряжается" : "Батарея в ожидании"
     }
-    func stale(at date: Date = Date()) -> Bool { demo || date.timeIntervalSince(timestamp) > 30 || timestamp.timeIntervalSince(date) > 60 }
+    func stale(at date: Date = Date()) -> Bool { demo || cloudConnected == false || date.timeIntervalSince(timestamp) > 30 || timestamp.timeIntervalSince(date) > 60 }
     static var preview: Self {
         Self(timestamp: Date(), values: ["battery_percent": 100, "battery_voltage": 28.2,
             "battery_average_power": 0, "output_power": 399, "grid_power": 446,

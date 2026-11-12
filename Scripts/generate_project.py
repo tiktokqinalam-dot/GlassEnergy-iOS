@@ -8,8 +8,8 @@ objects={}
 def add(key,text):objects[ID(key)]=text;return ID(key)
 def arr(xs):return '('+','.join(xs)+',)' if xs else '()'
 def q(s):return json.dumps(s,ensure_ascii=False)
-shared=['Shared/EnergySnapshot.swift','Shared/SharedStore.swift','Shared/EnergyViews.swift']
-app=['App/GlassEnergyApp.swift','App/LocalCollector.swift']+shared+['Shared/Modbus.swift']
+shared=['Shared/EnergySnapshot.swift','Shared/SharedStore.swift','Shared/EnergyViews.swift','Shared/CloudConfig.swift','Shared/CloudClient.swift','Shared/Modbus.swift']
+app=['App/GlassEnergyApp.swift','App/LocalCollector.swift']+shared
 widget=['Widget/GlassEnergyWidget.swift']+shared
 resources=['App/registers.json','App/Assets.xcassets','App/PrivacyInfo.xcprivacy']
 allfiles=sorted(set(app+widget+resources+['App/Info.plist','Widget/Info.plist','App/GlassEnergy.entitlements','Widget/GlassEnergy.entitlements']))
@@ -49,7 +49,7 @@ project=R/'GlassEnergy.xcodeproj';project.mkdir(exist_ok=True)
 scheme=project/'xcshareddata/xcschemes';scheme.mkdir(parents=True,exist_ok=True)
 (scheme/'GlassEnergy.xcscheme').write_text(f'''<?xml version="1.0" encoding="UTF-8"?>
 <Scheme LastUpgradeVersion="1600" version="1.3"><BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries><BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{ID('target:App')}" BuildableName="GlassEnergy.app" BlueprintName="GlassEnergy" ReferencedContainer="container:GlassEnergy.xcodeproj"/></BuildActionEntry></BuildActionEntries></BuildAction><LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES"><BuildableProductRunnable runnableDebuggingMode="0"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{ID('target:App')}" BuildableName="GlassEnergy.app" BlueprintName="GlassEnergy" ReferencedContainer="container:GlassEnergy.xcodeproj"/></BuildableProductRunnable></LaunchAction><ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES"/><AnalyzeAction buildConfiguration="Debug"/><ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/></Scheme>''')
-base={'CFBundleDevelopmentRegion':'ru','CFBundleExecutable':'$(EXECUTABLE_NAME)','CFBundleIdentifier':'$(PRODUCT_BUNDLE_IDENTIFIER)','CFBundleInfoDictionaryVersion':'6.0','CFBundleName':'$(PRODUCT_NAME)','CFBundleShortVersionString':'0.1.0','CFBundleVersion':'1','GlassEnergyAppGroup':'group.com.glassenergy.home'}
+base={'CFBundleDevelopmentRegion':'ru','CFBundleExecutable':'$(EXECUTABLE_NAME)','CFBundleIdentifier':'$(PRODUCT_BUNDLE_IDENTIFIER)','CFBundleInfoDictionaryVersion':'6.0','CFBundleName':'$(PRODUCT_NAME)','CFBundleShortVersionString':'0.2.0','CFBundleVersion':'2','GlassEnergyAppGroup':'group.com.glassenergy.home','NSAppTransportSecurity':{'NSAllowsArbitraryLoads':True}}
 for target in ['App','Widget']:
  info=dict(base);info['CFBundleDisplayName']='Glass Energy';info['CFBundlePackageType']='APPL' if target=='App' else 'XPC!'
  if target=='App':

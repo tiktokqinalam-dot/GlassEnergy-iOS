@@ -4,6 +4,7 @@ import WidgetKit
 struct EnergyEntry: TimelineEntry {
     let date: Date
     let snapshot: EnergySnapshot?
+    var fetchFailed: Bool = false
 }
 struct EnergyProvider: TimelineProvider {
     func placeholder(in context: Context) -> EnergyEntry { EnergyEntry(date: .now, snapshot: .preview) }
@@ -11,13 +12,23 @@ struct EnergyProvider: TimelineProvider {
         completion(EnergyEntry(date: .now, snapshot: context.isPreview ? .preview : SharedStore.load()))
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<EnergyEntry>) -> Void) {
-        let now = Date(), snapshot = SharedStore.load()
-        var entries = [EnergyEntry(date: now, snapshot: snapshot)]
-        if let snapshot, snapshot.timestamp.addingTimeInterval(31) > now {
-            entries.append(EnergyEntry(date: snapshot.timestamp.addingTimeInterval(31), snapshot: snapshot))
+        Task {
+            var snapshot = SharedStore.load(), failed = false
+            if let config = SharedStore.loadCloudConfig(), config.enabled {
+                do {
+                    snapshot = try await CloudClient.fetch(config)
+                    if let snapshot { try? SharedStore.save(snapshot) }
+                } catch { failed = true }
+            }
+            let now = Date()
+            var entries = [EnergyEntry(date: now, snapshot: snapshot, fetchFailed: failed)]
+            if let snapshot, snapshot.timestamp.addingTimeInterval(31) > now {
+                entries.append(EnergyEntry(date: snapshot.timestamp.addingTimeInterval(31), snapshot: snapshot, fetchFailed: failed))
+            }
+            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(900))))
         }
-        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(900))))
     }
+
 }
 struct EnergyWidgetView: View {
     let entry: EnergyEntry
@@ -91,7 +102,7 @@ struct EnergyWidgetView: View {
     private func updated(_ snapshot: EnergySnapshot) -> some View {
         HStack(spacing: 4) {
             Image(systemName: snapshot.stale(at: entry.date) ? "clock" : "checkmark.circle")
-            Text(snapshot.demo ? "Демонстрация" : snapshot.stale(at: entry.date) ? "Снимок" : "Измерено")
+            Text(snapshot.demo ? "Демонстрация" : entry.fetchFailed ? "Нет связи · снимок" : snapshot.stale(at: entry.date) ? "Снимок" : "Измерено")
             Text(snapshot.timestamp, style: .time)
         }.font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
     }
@@ -101,7 +112,7 @@ struct EnergyWidgetView: View {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: EnergyProvider()) { entry in EnergyWidgetView(entry: entry) }
             .configurationDisplayName("Glass Energy")
-            .description("Заряд, напряжение, прогноз и потоки энергии. Без сервера — последнее измерение из приложения.")
+            .description("Заряд, напряжение, прогноз и потоки энергии. С сервером обновляется самостоятельно; без него — последний снимок.")
             .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
     }
 }

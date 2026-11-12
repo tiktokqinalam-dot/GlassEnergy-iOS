@@ -47,4 +47,26 @@ final class EnergyCoreTests: XCTestCase {
         XCTAssertEqual(durationWords(nil), "Недостаточно данных")
         XCTAssertEqual(energyNumber(nil, suffix: "Вт"), "—")
     }
+    func testCloudConfigRejectsHTTPAndMissingPin() throws {
+        let valid = CloudConfig(url: "https://217.24.170.234:42721/v1/snapshot", token: String(repeating: "a", count: 43), certificateSHA256: String(repeating: "b", count: 64))
+        XCTAssertNoThrow(try valid.validated())
+        var bad = valid; bad.url = "http://217.24.170.234:42721/v1/snapshot"
+        XCTAssertThrowsError(try bad.validated())
+        bad = valid; bad.certificateSHA256 = ""
+        XCTAssertThrowsError(try bad.validated())
+        let data = try JSONEncoder().encode(valid)
+        let code = "GLASS1." + data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        XCTAssertEqual(try CloudConfig.parse(code).token, valid.token)
+    }
+    func testCloudTimestampAndForecastUseServerMeasurement() throws {
+        let body = Data(#"{"schema_version":1,"timestamp":1000,"connected":true,"fresh":true,"values":{"battery_voltage":28.2},"forecast":{"runtime_minutes":465,"charge_minutes":60,"runtime_scenario":true,"charge_scenario":true}}"#.utf8)
+        let payload = try JSONDecoder().decode(CloudPayload.self, from: body)
+        let sample = try XCTUnwrap(payload.snapshot(now: Date(timeIntervalSince1970: 1010)))
+        XCTAssertEqual(sample.timestamp.timeIntervalSince1970, 1000)
+        XCTAssertEqual(sample.runtimeMinutes, 465)
+        XCTAssertTrue(sample.stale(at: Date(timeIntervalSince1970: 1100)))
+        var offline = sample; offline.cloudConnected = false
+        XCTAssertTrue(offline.stale(at: Date(timeIntervalSince1970: 1001)))
+    }
+
 }
