@@ -13,6 +13,7 @@ import WidgetKit
     init() {
         collector.onStatus = { [weak self] text in self?.status = text }
         collector.onSnapshot = { [weak self] snapshot in self?.receive(snapshot) }
+        if CommandLine.arguments.contains("--demo") { self.snapshot = .preview; self.status = "Демонстрация · не текущие показания" }
     }
     private func receive(_ sample: EnergySnapshot) {
         snapshot = sample
@@ -97,6 +98,7 @@ struct DashboardView: View {
     var body: some View {
         NavigationStack {
             TimelineView(.periodic(from: .now, by: 5)) { context in
+                ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 14) {
                         HStack {
@@ -127,7 +129,7 @@ struct DashboardView: View {
                                 Text("Потоки энергии").font(.title3.bold())
                                 FlowDiagram(snapshot: model.snapshot)
                             }
-                        }
+                        }.id("flows")
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                             metric("Выход", key: "output_voltage", unit: "В", decimals: 1)
                             metric("Частота", key: "output_frequency", unit: "Гц", decimals: 1)
@@ -138,6 +140,8 @@ struct DashboardView: View {
                         Text("В режиме сервера виджет запрашивает показания самостоятельно. Частотой обновления управляет iOS. В прямом Wi‑Fi-режиме доступен последний снимок из приложения.").font(.caption).foregroundStyle(.secondary).padding(.vertical, 8)
                     }.padding(18).frame(maxWidth: 620).frame(maxWidth: .infinity)
                 }.background(Color.energyBackground)
+                .task { if CommandLine.arguments.contains("--preview-flow") { try? await Task.sleep(nanoseconds: 800_000_000); proxy.scrollTo("flows", anchor: .top) } }
+                }
             }.toolbar(.hidden, for: .navigationBar)
              .sheet(isPresented: $settings) { ConnectionSettings().environmentObject(model) }
         }

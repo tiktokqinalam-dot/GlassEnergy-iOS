@@ -1,0 +1,36 @@
+name: Native iPhone preview
+on:
+  push:
+    branches: [preview/iphone-ui]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build iOS simulator app
+        run: |
+          xcodebuild -project GlassEnergy.xcodeproj -scheme GlassEnergy -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-simulator CODE_SIGNING_ALLOWED=NO build
+      - name: Capture actual iPhone screens
+        run: |
+          RUNTIME=$(xcrun simctl list runtimes -j | python3 -c 'import sys,json; r=[r for r in json.load(sys.stdin)["runtimes"] if r.get("isAvailable") and r["name"].startswith("iOS")];r.sort(key=lambda x:tuple(map(int,x["version"].split("."))));print(r[-1]["identifier"])')
+          PHONE=$(xcrun simctl create "GlassEnergy iPhone 14 Pro" com.apple.CoreSimulator.SimDeviceType.iPhone-14-Pro "$RUNTIME")
+          xcrun simctl boot "$PHONE"
+          xcrun simctl bootstatus "$PHONE" -b
+          xcrun simctl status_bar "$PHONE" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
+          xcrun simctl install "$PHONE" build-simulator/Build/Products/Debug-iphonesimulator/GlassEnergy.app
+          mkdir -p preview-output
+          xcrun simctl launch "$PHONE" com.glassenergy.home --demo
+          sleep 4
+          xcrun simctl io "$PHONE" screenshot preview-output/iPhone-overview.png
+          xcrun simctl terminate "$PHONE" com.glassenergy.home
+          xcrun simctl launch "$PHONE" com.glassenergy.home --demo --preview-flow
+          sleep 4
+          xcrun simctl io "$PHONE" screenshot preview-output/iPhone-flows.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassEnergy-iPhone-Preview
+          path: preview-output/*.png
+          if-no-files-found: error
