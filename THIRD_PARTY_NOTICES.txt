@@ -1,0 +1,5 @@
+registers.json is adapted from EyeBond Local (MPL-2.0):
+https://github.com/groove-max/ha-eybond-local
+The adapted schema is distributed as source in App/registers.json.
+The full license text is provided in MPL-2.0.txt.
+The Swift code uses Apple system frameworks and includes no third-party Swift packages.

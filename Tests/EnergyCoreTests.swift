@@ -1,0 +1,50 @@
+import XCTest
+@testable import EnergyCore
+
+final class EnergyCoreTests: XCTestCase {
+    func testKnownRequestAndCRC() {
+        let request = Modbus.request(start: 201, count: 34)
+        XCTAssertEqual(Array(request.prefix(6)), [1,3,0,201,0,34])
+        XCTAssertEqual(Modbus.crc(Array(request)), 0)
+        XCTAssertEqual(Modbus.crc([1,3,0,0,0,10]), 0xcdc5)
+    }
+    func testFrameSignedDecodeAndCorruption() throws {
+        var bytes: [UInt8] = [1,3,2,0xfe,0x22]
+        let crc = Modbus.crc(bytes); bytes += [UInt8(crc & 255),UInt8(crc >> 8)]
+        let raw = try Modbus.decode(Data(bytes), start: 217, count: 1)
+        let schema = Modbus.Schema(live: [.init(key: "battery_average_power", register: 217, divisor: nil, signed: true, word_count: nil)])
+        XCTAssertEqual(Modbus.values(raw, schema: schema)["battery_average_power"], -478)
+        bytes[3] ^= 1
+        XCTAssertThrowsError(try Modbus.decode(Data(bytes), start: 217, count: 1))
+    }
+    func testWrongLengthAndModbusException() {
+        XCTAssertThrowsError(try Modbus.decode(Data([1,3]), start: 201, count: 34))
+        var bytes: [UInt8] = [1,0x83,2]
+        let crc = Modbus.crc(bytes); bytes += [UInt8(crc & 255),UInt8(crc >> 8)]
+        XCTAssertThrowsError(try Modbus.decode(Data(bytes), start: 201, count: 34))
+    }
+    func testStalenessDoesNotBecomeFreshOnWidgetReload() {
+        let date = Date(timeIntervalSince1970: 1000)
+        let sample = EnergySnapshot(timestamp: date, values: [:])
+        XCTAssertFalse(sample.stale(at: date.addingTimeInterval(10)))
+        XCTAssertTrue(sample.stale(at: date.addingTimeInterval(40)))
+        XCTAssertTrue(sample.stale(at: date.addingTimeInterval(-100)))
+    }
+    func testEstimatorNeverUsesInverterPercent() {
+        var a = EnergyEstimator(), b = EnergyEstimator()
+        let date = Date(timeIntervalSince1970: 1000)
+        var lowSOC = EnergySnapshot(timestamp: date, values: ["battery_voltage":26.1,"battery_average_power":-478,"output_power":362,"battery_percent":10])
+        var highSOC = lowSOC;highSOC.values["battery_percent"] = 100
+        XCTAssertEqual(a.apply(lowSOC).runtimeMinutes, b.apply(highSOC).runtimeMinutes)
+        lowSOC.timestamp = date.addingTimeInterval(300)
+        var fresh = EnergyEstimator()
+        XCTAssertEqual(a.apply(lowSOC).runtimeMinutes, fresh.apply(lowSOC).runtimeMinutes)
+    }
+    func testMissingDataAndReadableTime() {
+        var estimator = EnergyEstimator()
+        XCTAssertNil(estimator.apply(EnergySnapshot(timestamp: .now, values: [:])).runtimeMinutes)
+        XCTAssertEqual(durationWords(465), "7 часов 45 минут")
+        XCTAssertEqual(durationWords(nil), "Недостаточно данных")
+        XCTAssertEqual(energyNumber(nil, suffix: "Вт"), "—")
+    }
+}

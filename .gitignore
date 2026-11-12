@@ -1,0 +1,8 @@
+.build/
+build/
+build-simulator/
+output/
+.DS_Store
+xcuserdata/
+*.xcuserstate
+__pycache__/

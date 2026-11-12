@@ -1,0 +1,31 @@
+name: Build iPhone IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Locate project
+        run: |
+          PROJECT_DIR=$(find . -name GlassEnergy.xcodeproj -type d -print -quit)
+          test -n "$PROJECT_DIR"
+          echo "ENERGY_PROJECT=$(dirname "$PROJECT_DIR")" >> "$GITHUB_ENV"
+      - name: Compile simulator app and widget
+        run: |
+          cd "$ENERGY_PROJECT"
+          xcodebuild -project GlassEnergy.xcodeproj -scheme GlassEnergy -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-simulator CODE_SIGNING_ALLOWED=NO build
+      - name: Test core and build unsigned IPA
+        run: |
+          cd "$ENERGY_PROJECT"
+          bash Scripts/build_ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassEnergy-iPhone-IPA
+          path: '**/output/*.ipa'
+          if-no-files-found: error
