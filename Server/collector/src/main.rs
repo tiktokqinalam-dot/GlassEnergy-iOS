@@ -1,8 +1,6 @@
 //! Persistent read-only Protocol 1 collector. No inverter setting writes.
-use glass_energy::{
-    battery,
-    monitor::{Sample, decode, identify, now, read_registers},
-};
+mod learning;
+use glass_energy::monitor::{Sample, decode, identify, now, read_registers};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -51,11 +49,11 @@ fn atomic(dir: &Path, row: &Value) -> io::Result<()> {
 fn load_history(dir: &Path) -> Vec<Sample> {
     let mut history = Vec::new();
     let day = (now() / 86400.) as u64;
-    for d in day.saturating_sub(2)..=day {
+    for d in day.saturating_sub(14)..=day {
         if let Ok(file) = fs::File::open(dir.join(format!("telemetry-{d}.jsonl"))) {
             for line in BufReader::new(file).lines().map_while(Result::ok) {
                 if let Ok(s) = serde_json::from_str::<Sample>(&line) {
-                    if now() - s.ts < 172800. && s.ts <= now() + 5. {
+                    if now() - s.ts < 1209600. && s.ts <= now() + 5. {
                         history.push(s);
                     }
                 }
@@ -75,7 +73,7 @@ fn clean(dir: &Path, day: u64) {
                     .and_then(|n| n.strip_suffix(".jsonl"))
                     .and_then(|n| n.parse::<u64>().ok())
                 {
-                    if n + 7 < day {
+                    if n + 30 < day {
                         let _ = fs::remove_file(e.path());
                     }
                 }
@@ -83,11 +81,15 @@ fn clean(dir: &Path, day: u64) {
         }
     }
 }
-fn make_snapshot(values: &BTreeMap<String, f64>, history: &[Sample]) -> Value {
-    let projection = battery::project(history, &[], &battery::Profile::default(), 23.4);
-    let forecast=projection.map(|p|json!({"runtime_minutes":(p.discharge.low+p.discharge.high)/120.,"charge_minutes":(p.charge.low+p.charge.high)/120.,"runtime_low_minutes":p.discharge.low/60.,"runtime_high_minutes":p.discharge.high/60.,"runtime_scenario":p.discharge_scenario,"charge_scenario":p.charge_scenario,"low_confidence":true,"method":p.label}));
+fn make_snapshot(values: &BTreeMap<String, f64>, history: &[Sample], dir: &Path) -> Value {
+    let marks: Vec<glass_energy::forecast::Terminal> = fs::read(dir.join("calibration.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let forecast = learning::predict(history, &marks);
     json!({"schema_version":1,"timestamp":history.last().map(|s|s.ts),"connected":true,"values":values,"forecast":forecast})
 }
+
 fn session(stream: TcpStream, pn: &str, dir: &Path, history: &mut Vec<Sample>) -> io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_nodelay(true)?;
@@ -118,7 +120,7 @@ fn session(stream: TcpStream, pn: &str, dir: &Path, history: &mut Vec<Sample>) -
             soc: values.get("battery_percent").copied(),
         };
         history.push(sample.clone());
-        let before = history.partition_point(|s| s.ts < ts - 172800.);
+        let before = history.partition_point(|s| s.ts < ts - 1209600.);
         if before > 0 {
             history.drain(..before);
         }
@@ -128,7 +130,7 @@ fn session(stream: TcpStream, pn: &str, dir: &Path, history: &mut Vec<Sample>) -
             .append(true)
             .open(dir.join(format!("telemetry-{day}.jsonl")))?;
         writeln!(file, "{}", serde_json::to_string(&sample)?)?;
-        atomic(dir, &make_snapshot(&values, history))?;
+        atomic(dir, &make_snapshot(&values, history, dir))?;
         if day != previous_day {
             clean(dir, day);
             previous_day = day;

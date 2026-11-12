@@ -186,7 +186,7 @@ struct DashboardView: View {
                 Text(model.snapshot?.status ?? "Ожидаем измерения").font(.subheadline.weight(.semibold)).foregroundStyle(Color.energyOrange).frame(maxWidth: .infinity)
                 Divider().overlay(.white.opacity(0.04))
                 EstimateText(label: model.snapshot?.runtimeScenario == false ? "До отключения" : "Если питать дом от батареи", minutes: model.snapshot?.runtimeMinutes)
-                EstimateText(label: model.snapshot?.chargeScenario == false ? "До полного заряда" : "Если заряжать на 60 А", minutes: model.snapshot?.chargeMinutes)
+                if model.snapshot?.chargeComplete == true { Text("Батарея заряжена").font(.headline) } else { EstimateText(label: model.snapshot?.chargeScenario == false ? "До полного заряда" : "Если заряжать на 60 А", minutes: model.snapshot?.chargeMinutes) }
                 Text("Время ориентировочное · низкая точность\nПрогноз по напряжению и измеренной энергии, независимо от процента инвертора.").font(.caption2).foregroundStyle(.secondary)
             }
         }
@@ -302,6 +302,10 @@ struct BatteryHistoryView: View {
                             }
                         }
                     }
+                }
+                if let snapshot = model.snapshot {
+                    if let observed = snapshot.observedHours { Text("Накоплено измерений: \(observed, specifier: "%.1f") ч · подходящих завершённых циклов: \(snapshot.matchingCycles ?? 0)").font(.caption) }
+                    if let method = snapshot.forecastMethod { Text("Основа прогноза: \(method)").font(.caption).foregroundStyle(.secondary) }
                 }
                 Text("Пропуски связи не заполняются. На больших периодах показаны усреднённые значения. Процент инвертора служит для сравнения: прогноз рассчитывается по напряжению, измеренной энергии и отмеченным завершениям циклов.").font(.caption).foregroundStyle(.secondary)
                 EnergyCard {

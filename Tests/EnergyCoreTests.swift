@@ -87,4 +87,18 @@ final class EnergyCoreTests: XCTestCase {
         XCTAssertEqual(profiles.first?.name, "Дача")
     }
 
+    func testHistoryValidationAndGaps() throws {
+        let source = """
+        {"schema_version":1,"resolution_seconds":216,"samples":[{"ts":1000,"load":400,"pv":0,"grid":0,"battery":-500,"voltage":26.1,"soc":80},{"ts":5000,"load":400,"pv":0,"grid":0,"battery":-500,"voltage":25.9,"soc":99}]}
+        """
+        let history = try JSONDecoder().decode(ServerHistory.self,from:Data(source.utf8)).validated()
+        XCTAssertEqual(history.samples.count,2)
+        XCTAssertEqual(history.samples[1].ts-history.samples[0].ts,4000)
+        var reversed = history; reversed.samples.reverse()
+        XCTAssertThrowsError(try reversed.validated())
+        var wrong = history; wrong.schema_version = 2
+        XCTAssertThrowsError(try wrong.validated())
+    }
+
 }
+

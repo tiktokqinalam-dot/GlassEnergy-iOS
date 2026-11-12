@@ -9,6 +9,10 @@ struct EnergySnapshot: Codable {
     var chargeScenario: Bool = true
     var demo: Bool = false
     var cloudConnected: Bool? = nil
+    var forecastMethod: String? = nil
+    var matchingCycles: Int? = nil
+    var observedHours: Double? = nil
+    var chargeComplete: Bool? = nil
     func value(_ key: String) -> Double? { values[key].flatMap { $0.isFinite ? $0 : nil } }
     var percent: Double? { value("battery_percent").flatMap { (0...100).contains($0) ? $0 : nil } }
     var batteryPower: Double { value("battery_average_power") ?? 0 }
@@ -81,3 +85,4 @@ struct EnergyEstimator {
         return snapshot
     }
 }
+

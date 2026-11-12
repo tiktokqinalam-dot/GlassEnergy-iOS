@@ -68,6 +68,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
+ReadWritePaths=/var/lib/glass-energy
 UMask=0027
 [Install]
 WantedBy=multi-user.target

@@ -41,6 +41,10 @@ struct CloudPayload: Decodable {
         var charge_minutes: Double?
         var runtime_scenario: Bool
         var charge_scenario: Bool
+        var method: String?
+        var matching_cycles: Int?
+        var observed_hours: Double?
+        var charge_complete: Bool?
     }
     func snapshot(now: Date = Date()) throws -> EnergySnapshot? {
         guard schema_version == 1 else { throw ProtocolError.invalid("Неподдерживаемая версия API сервера") }
@@ -53,6 +57,10 @@ struct CloudPayload: Decodable {
         snapshot.runtimeScenario = forecast?.runtime_scenario ?? true
         snapshot.chargeScenario = forecast?.charge_scenario ?? true
         snapshot.cloudConnected = connected && fresh
+        snapshot.forecastMethod = forecast?.method
+        snapshot.matchingCycles = forecast?.matching_cycles
+        snapshot.observedHours = forecast?.observed_hours
+        snapshot.chargeComplete = forecast?.charge_complete
         return snapshot
     }
 }
