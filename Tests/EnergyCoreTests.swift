@@ -69,4 +69,21 @@ final class EnergyCoreTests: XCTestCase {
         XCTAssertTrue(offline.stale(at: Date(timeIntervalSince1970: 1001)))
     }
 
+    func testSavedProfilesUpdateWithoutDuplicatingAndKeepName() {
+        var profiles: [CloudProfile] = []
+        var config = CloudConfig(url: "https://example.com/v1/snapshot", token: String(repeating: "a", count: 43), certificateSHA256: String(repeating: "b", count: 64))
+        CloudProfiles.remember(&profiles, config: config, name: "Дом", date: Date(timeIntervalSince1970: 100))
+        let id = profiles[0].id
+        config.token = String(repeating: "c", count: 43)
+        CloudProfiles.remember(&profiles, config: config, name: nil, date: Date(timeIntervalSince1970: 200))
+        XCTAssertEqual(profiles.count, 1)
+        XCTAssertEqual(profiles[0].name, "Дом")
+        XCTAssertEqual(profiles[0].config.token, config.token)
+        XCTAssertEqual(profiles[0].id, id)
+        config.url = "https://other.example.com/v1/snapshot"
+        CloudProfiles.remember(&profiles, config: config, name: "Дача", date: Date(timeIntervalSince1970: 300))
+        XCTAssertEqual(profiles.count, 2)
+        XCTAssertEqual(profiles.first?.name, "Дача")
+    }
+
 }

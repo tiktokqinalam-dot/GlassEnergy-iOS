@@ -28,13 +28,25 @@ import WidgetKit
         stop(); SharedStore.disableCloud()
         snapshot = nil; connected = true; collector.start(ip: ip, pn: pn)
     }
-    func connectCloud(code: String) -> Bool {
+    func connectCloud(code: String, name: String) -> Bool {
         do {
             let config = try CloudConfig.parse(code)
-            try SharedStore.saveCloudConfig(config)
+            try SharedStore.saveCloudConfig(config, name: name)
             startCloud(config); WidgetCenter.shared.reloadAllTimelines()
             return true
         } catch { status = error.localizedDescription; return false }
+    }
+    func selectCloudProfile(_ profile: CloudProfile) -> Bool {
+        do {
+            var config = profile.config; config.enabled = true
+            try SharedStore.saveCloudConfig(config, name: profile.name)
+            startCloud(config); WidgetCenter.shared.reloadAllTimelines(); return true
+        } catch { status = error.localizedDescription; return false }
+    }
+    func deleteCloudProfile(_ profile: CloudProfile) {
+        if SharedStore.loadCloudConfig()?.url == profile.config.url { stop() }
+        do { try SharedStore.deleteCloudProfile(profile); WidgetCenter.shared.reloadAllTimelines() }
+        catch { status = error.localizedDescription }
     }
     private func startCloud(_ config: CloudConfig) {
         stop(); connected = true; status = "Подключаемся к серверу…"
@@ -165,20 +177,35 @@ struct ConnectionSettings: View {
     @AppStorage("loggerIP") private var ip = "192.168.0.119"
     @AppStorage("loggerPN") private var pn = "E50000253990808091"
     @State private var cloudCode = ""
+    @State private var serverName = "Мой сервер"
+    @State private var profiles = SharedStore.loadCloudProfiles()
+    @State private var renameProfile: CloudProfile?
+    @State private var renameText = ""
+    @State private var renaming = false
     var body: some View {
         NavigationStack {
             Form {
-                Section("Сервер · через интернет") {
-                    SecureField("Код GLASS1 из установщика", text: $cloudCode).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Подключить сервер") { if model.connectCloud(code: cloudCode) { cloudCode = ""; dismiss() } }
-                    if let config = SharedStore.loadCloudConfig() {
-                        Text(config.enabled ? "Сервер сохранён" : "Сервер сохранён, выбран локальный режим").font(.caption).foregroundStyle(.secondary)
-                        Button("Использовать сохранённый сервер") {
-                            var enabled = config; enabled.enabled = true
-                            do { try SharedStore.saveCloudConfig(enabled); model.resume(); dismiss() }
-                            catch { model.status = error.localizedDescription }
+                Section("Сохранённые серверы") {
+                    if profiles.isEmpty { Text("Добавьте сервер один раз — код сохранится для следующих подключений.").font(.caption).foregroundStyle(.secondary) }
+                    ForEach(profiles) { profile in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(profile.name).font(.headline)
+                                Text(URL(string: profile.config.url)?.host ?? "Сервер").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Подключить") { if model.selectCloudProfile(profile) { dismiss() } }.buttonStyle(.bordered)
+                            Menu {
+                                Button("Переименовать") { renameProfile = profile; renameText = profile.name; renaming = true }
+                                Button("Удалить", role: .destructive) { model.deleteCloudProfile(profile); profiles = SharedStore.loadCloudProfiles() }
+                            } label: { Image(systemName: "ellipsis").padding(8) }
                         }
                     }
+                }
+                Section("Новое серверное подключение") {
+                    TextField("Название сервера", text: $serverName)
+                    SecureField("Код GLASS1 из установщика", text: $cloudCode).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("Подключить сервер") { if model.connectCloud(code: cloudCode, name: serverName) { cloudCode = ""; dismiss() } }
                     Text("Код содержит адрес, ключ доступа и отпечаток TLS-сертификата. Храните его как пароль. Телефон не переключает логгер с VPS.").font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Домашний Wi‑Fi · без VPS") {
@@ -197,5 +224,15 @@ struct ConnectionSettings: View {
             }.navigationTitle("Подключение").navigationBarTitleDisplayMode(.inline)
              .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } } }
         }.preferredColorScheme(.dark)
+        .alert("Название сервера", isPresented: $renaming) {
+            TextField("Название", text: $renameText)
+            Button("Сохранить") {
+                if let profile = renameProfile {
+                    do { try SharedStore.renameCloudProfile(profile, name: renameText); profiles = SharedStore.loadCloudProfiles() }
+                    catch { model.status = error.localizedDescription }
+                }
+            }
+            Button("Отмена", role: .cancel) { }
+        }
     }
 }

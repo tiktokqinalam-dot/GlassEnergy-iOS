@@ -56,3 +56,23 @@ struct CloudPayload: Decodable {
         return snapshot
     }
 }
+
+struct CloudProfile: Codable, Identifiable {
+    var id: UUID = UUID()
+    var name: String
+    var config: CloudConfig
+    var lastUsed: Date
+}
+enum CloudProfiles {
+    static func remember(_ profiles: inout [CloudProfile], config: CloudConfig, name: String?, date: Date = Date()) {
+        let name = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if let index = profiles.firstIndex(where: { $0.config.url == config.url }) {
+            profiles[index].config = config
+            if config.enabled { profiles[index].lastUsed = date }
+            if !name.isEmpty { profiles[index].name = String(name.prefix(64)) }
+        } else {
+            profiles.append(CloudProfile(name: name.isEmpty ? "Мой сервер" : String(name.prefix(64)), config: config, lastUsed: date))
+        }
+        profiles.sort { $0.lastUsed > $1.lastUsed }
+    }
+}

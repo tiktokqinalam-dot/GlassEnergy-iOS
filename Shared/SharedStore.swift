@@ -37,9 +37,39 @@ enum SharedStore {
               let config = try? JSONDecoder().decode(CloudConfig.self, from: data).validated() else { return nil }
         return config
     }
-    static func saveCloudConfig(_ config: CloudConfig) throws {
+    static func loadCloudProfiles() -> [CloudProfile] {
+        if let directory = storageDirectory,
+           let data = try? Data(contentsOf: directory.appendingPathComponent("servers.json")),
+           let profiles = try? JSONDecoder().decode([CloudProfile].self, from: data) { return profiles.sorted { $0.lastUsed > $1.lastUsed } }
+        // Migrate the server already stored by 0.2 without asking for its code again.
+        if let config = loadCloudConfig() { return [CloudProfile(name: "Мой сервер", config: config, lastUsed: .distantPast)] }
+        return []
+    }
+    private static func writeCloudProfiles(_ profiles: [CloudProfile]) throws {
         guard let directory = storageDirectory else { throw StoreError.groupUnavailable }
+        try JSONEncoder().encode(profiles).write(to: directory.appendingPathComponent("servers.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+    static func saveCloudConfig(_ config: CloudConfig, name: String? = nil) throws {
+        guard let directory = storageDirectory else { throw StoreError.groupUnavailable }
+        var profiles = loadCloudProfiles()
+        CloudProfiles.remember(&profiles, config: try config.validated(), name: name)
         try JSONEncoder().encode(config.validated()).write(to: directory.appendingPathComponent("cloud.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try writeCloudProfiles(profiles)
+    }
+    static func renameCloudProfile(_ profile: CloudProfile, name: String) throws {
+        var profiles = loadCloudProfiles()
+        if let index = profiles.firstIndex(where: { $0.id == profile.id }) {
+            let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty { profiles[index].name = String(name.prefix(64)) }
+        }
+        try writeCloudProfiles(profiles)
+    }
+    static func deleteCloudProfile(_ profile: CloudProfile) throws {
+        let profiles = loadCloudProfiles().filter { $0.id != profile.id }
+        if loadCloudConfig()?.url == profile.config.url, let directory = storageDirectory {
+            try FileManager.default.removeItem(at: directory.appendingPathComponent("cloud.json"))
+        }
+        try writeCloudProfiles(profiles)
     }
     static func disableCloud() {
         guard var config = loadCloudConfig() else { return }
