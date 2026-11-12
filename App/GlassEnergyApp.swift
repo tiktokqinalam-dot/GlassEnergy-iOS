@@ -1,11 +1,15 @@
 import SwiftUI
 import WidgetKit
+import Charts
 
 @MainActor final class EnergyModel: ObservableObject {
     @Published var snapshot = SharedStore.load()
     @Published var status = "Подключите сервер или домашний Wi‑Fi"
     @Published var widgetError: String?
     @Published var connected = false
+    @Published var history: ServerHistory?
+    @Published var historyStatus = "История загружается с VPS"
+    @Published var marking = false
     let collector = LocalCollector()
     private var widgetReload = Date.distantPast
     private var cloudTask: Task<Void, Never>?
@@ -50,8 +54,10 @@ import WidgetKit
     }
     private func startCloud(_ config: CloudConfig) {
         stop(); connected = true; status = "Подключаемся к серверу…"
+        history = nil
         let run = UUID(); generation = run
         cloudTask = Task { [weak self] in
+            var historyDue = Date.distantPast
             while !Task.isCancelled {
                 do {
                     let fresh = try await CloudClient.fetch(config)
@@ -64,8 +70,28 @@ import WidgetKit
                     guard let self, self.generation == run, !Task.isCancelled else { return }
                     self.status = "Сервер недоступен · показано последнее измерение"
                 }
+                if Date() >= historyDue {
+                    do {
+                        let data = try await CloudClient.history(config)
+                        guard let self, self.generation == run, !Task.isCancelled else { return }
+                        self.history = data; self.historyStatus = "История хранится на VPS, даже когда приложение закрыто"
+                    } catch {
+                        guard let self, self.generation == run, !Task.isCancelled else { return }
+                        self.historyStatus = "История недоступна: проверьте сеть и обновите сборщик до 0.2"
+                    }
+                    historyDue = Date().addingTimeInterval(300)
+                }
                 do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
             }
+        }
+    }
+    func mark(_ kind: String) {
+        guard let config = SharedStore.loadCloudConfig(), config.enabled else { historyStatus = "Подключите VPS"; return }
+        marking = true
+        Task {
+            defer { marking = false }
+            do { try await CloudClient.mark(config,kind:kind); historyStatus = "Отметка сохранена на VPS. Прогноз обновится со следующим измерением." }
+            catch { historyStatus = error.localizedDescription }
         }
     }
     func resume() {
@@ -120,6 +146,9 @@ struct DashboardView: View {
                                     Button("Настроить подключение") { settings = true }.buttonStyle(.borderedProminent).foregroundStyle(.black)
                                 }
                             }
+                        }
+                        NavigationLink { BatteryHistoryView().environmentObject(model) } label: {
+                            Label("История батареи и прогноз", systemImage:"chart.xyaxis.line").frame(maxWidth:.infinity,alignment:.leading).padding(14).background(Color.energyCard,in:RoundedRectangle(cornerRadius:12))
                         }
                         reserve
                         EnergyCard {
@@ -234,5 +263,61 @@ struct ConnectionSettings: View {
             }
             Button("Отмена", role: .cancel) { }
         }
+    }
+}
+
+
+struct BatteryHistoryView: View {
+    @EnvironmentObject var model: EnergyModel
+    @State private var hours = 24
+    @State private var pendingMark: String?
+    @State private var confirming = false
+    private func points(field: Int) -> [(point: HistoryPoint, value: Double, group: Int)] {
+        var result: [(HistoryPoint,Double,Int)] = []; var previous: Double?; var group = 0
+        let minimum = Date().timeIntervalSince1970-Double(hours)*3600
+        for point in model.history?.samples ?? [] where point.ts >= minimum {
+            let value: Double? = field == 0 ? point.voltage : field == 1 ? point.soc : point.battery
+            guard let value, value.isFinite else { group += 1; continue }
+            if let previous, point.ts-previous > max(30,(model.history?.resolution_seconds ?? 5)*2.5) { group += 1 }
+            result.append((point,value,group)); previous = point.ts
+        }
+        return result
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:18) {
+                Picker("Период",selection:$hours) { Text("1 ч").tag(1);Text("6 ч").tag(6);Text("24 ч").tag(24);Text("7 д").tag(168) }.pickerStyle(.segmented)
+                Text(model.historyStatus).font(.caption).foregroundStyle(.secondary)
+                ForEach(0..<3) { field in
+                    EnergyCard {
+                        VStack(alignment:.leading) {
+                            Text(["Напряжение · В","Процент инвертора · %","Батарея · Вт (+ заряд / − разряд)"][field]).font(.headline)
+                            let rows = points(field:field)
+                            if rows.count < 2 { Text("Ожидаем накопления данных").frame(height:160) }
+                            else {
+                                Chart(Array(rows.enumerated()),id:\.offset) { entry in
+                                    LineMark(x:.value("Время",entry.element.point.date),y:.value("Значение",entry.element.value),series:.value("Участок",entry.element.group))
+                                        .foregroundStyle(Color.energyOrange)
+                                }.chartXScale(domain:Date().addingTimeInterval(-Double(hours)*3600)...Date()).frame(height:170)
+                            }
+                        }
+                    }
+                }
+                Text("Пропуски связи не заполняются. На больших периодах показаны усреднённые значения. Процент инвертора служит для сравнения: прогноз рассчитывается по напряжению, измеренной энергии и отмеченным завершениям циклов.").font(.caption).foregroundStyle(.secondary)
+                EnergyCard {
+                    VStack(alignment:.leading,spacing:12) {
+                        Text("Уточнение прогноза").font(.headline)
+                        Text("Отмечайте только проверенные состояния при обычной работе. Пока подходящих завершённых циклов мало, прогноз имеет низкую точность.").font(.caption).foregroundStyle(.secondary)
+                        Button("Подтвердить полный заряд") { pendingMark = "full"; confirming = true }
+                        Button("Отметить окончание разряда") { pendingMark = "empty"; confirming = true }
+                        Button("Отменить последнюю отметку") { pendingMark = "undo"; confirming = true }
+                    }.disabled(model.marking)
+                }
+            }.padding(18)
+        }.background(Color.energyBackground).navigationTitle("История батареи").navigationBarTitleDisplayMode(.inline)
+         .confirmationDialog("Сохранить отметку на сервере?",isPresented:$confirming,titleVisibility:.visible) {
+             Button("Подтвердить") { if let kind = pendingMark { model.mark(kind) } }
+             Button("Отмена",role:.cancel) { }
+         } message: { Text(pendingMark == "full" ? "Батарея действительно полностью заряжена? Одного значения 100% на инверторе недостаточно." : pendingMark == "empty" ? "Только что произошло реальное отключение из-за разряда? Отметка изменит основу прогноза." : "Последняя отметка будет удалена из обучения прогноза.") }
     }
 }

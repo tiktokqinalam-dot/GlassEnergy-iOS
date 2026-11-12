@@ -76,3 +76,27 @@ enum CloudProfiles {
         profiles.sort { $0.lastUsed > $1.lastUsed }
     }
 }
+
+
+struct HistoryPoint: Decodable, Identifiable {
+    var ts: Double
+    var load: Double
+    var pv: Double
+    var grid: Double
+    var battery: Double
+    var voltage: Double
+    var soc: Double?
+    var id: Double { ts }
+    var date: Date { Date(timeIntervalSince1970: ts) }
+}
+struct ServerHistory: Decodable {
+    var schema_version: Int
+    var resolution_seconds: Double
+    var samples: [HistoryPoint]
+    func validated() throws -> ServerHistory {
+        guard schema_version == 1, (5...7200).contains(resolution_seconds), samples.count <= 3201,
+              samples.allSatisfy({ p in [p.ts,p.load,p.pv,p.grid,p.battery,p.voltage].allSatisfy { $0.isFinite } && p.ts > 0 && p.ts <= Date().timeIntervalSince1970+60 }),
+              zip(samples,samples.dropFirst()).allSatisfy({ $0.ts < $1.ts }) else { throw ProtocolError.invalid("Некорректная история сервера") }
+        return self
+    }
+}
