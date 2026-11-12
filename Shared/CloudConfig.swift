@@ -20,7 +20,7 @@ struct CloudConfig: Codable {
         return config
     }
     static func parse(_ code: String) throws -> CloudConfig {
-        let text = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = code.filter { !$0.isWhitespace }
         guard text.count <= 4096, text.hasPrefix("GLASS1.") else { throw ProtocolError.invalid("Вставьте код GLASS1 из установщика VPS") }
         var base64 = String(text.dropFirst(7)).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         base64 += String(repeating: "=", count: (4-base64.count%4)%4)

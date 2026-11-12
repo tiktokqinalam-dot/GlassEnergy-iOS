@@ -57,6 +57,7 @@ final class EnergyCoreTests: XCTestCase {
         let data = try JSONEncoder().encode(valid)
         let code = "GLASS1." + data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         XCTAssertEqual(try CloudConfig.parse(code).token, valid.token)
+        XCTAssertEqual(try CloudConfig.parse(" "+String(code.prefix(64))+"\n"+String(code.dropFirst(64))).token, valid.token)
     }
     func testCloudTimestampAndForecastUseServerMeasurement() throws {
         let body = Data(#"{"schema_version":1,"timestamp":1000,"connected":true,"fresh":true,"values":{"battery_voltage":28.2},"forecast":{"runtime_minutes":465,"charge_minutes":60,"runtime_scenario":true,"charge_scenario":true}}"#.utf8)
