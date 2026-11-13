@@ -3,7 +3,9 @@
 import json,pathlib,subprocess,time
 root=pathlib.Path(__file__).resolve().parents[1]
 out=root/'output/previews';out.mkdir(parents=True,exist_ok=True)
-def command(*args):return subprocess.check_output(args,text=True).strip()
+def command(*args):
+    print('Running:',*args,flush=True)
+    return subprocess.check_output(args,text=True,timeout=240).strip()
 runtimes=json.loads(command('xcrun','simctl','list','runtimes','--json'))['runtimes']
 runtime=max((r for r in runtimes if r.get('isAvailable') and r['name'].startswith('iOS ')),key=lambda r:tuple(int(x) for x in r['version'].split('.')))
 app=root/'build-simulator/Build/Products/Debug-iphonesimulator/GlassEnergy.app'
@@ -19,6 +21,6 @@ for kind,shots in [('iPhone-14-Pro',['overview','history','device','settings','w
             time.sleep(5 if tab=='overview' else 3)
             command('xcrun','simctl','io',device,'screenshot',str(out/(kind+'-'+tab+'.png')))
     finally:
-        subprocess.run(['xcrun','simctl','shutdown',device],check=False)
-        subprocess.run(['xcrun','simctl','delete',device],check=False)
+        subprocess.run(['xcrun','simctl','shutdown',device],check=False,timeout=15)
+        subprocess.run(['xcrun','simctl','delete',device],check=False,timeout=15)
 print('Real simulator screenshots:',out)

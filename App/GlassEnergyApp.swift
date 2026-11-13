@@ -82,7 +82,7 @@ import UIKit
                         self.history = data; self.historyStatus = "История хранится на VPS, даже когда приложение закрыто"
                     } catch {
                         guard let self, self.generation == run, !Task.isCancelled else { return }
-                        self.historyStatus = "История недоступна: проверьте сеть и обновите сборщик до 0.2"
+                        self.historyStatus = "История временно недоступна. Потяните экран вниз, чтобы повторить загрузку."
                     }
                     historyDue = Date().addingTimeInterval(300)
                 }
@@ -403,7 +403,7 @@ struct SettingsPage:View {
             }}
             EnergyCard{VStack(alignment:.leading,spacing:14){Label("Внешний вид",systemImage:"circle.lefthalf.filled").font(.system(size:15,weight:.semibold));Picker("Оформление",selection:$appearance){Text("Система").tag("system");Text("Тёмное").tag("dark");Text("Светлое").tag("light")}.pickerStyle(.segmented)}}
             EnergyCard{VStack(alignment:.leading,spacing:12){Label("Обновление",systemImage:"arrow.triangle.2.circlepath").font(.system(size:15,weight:.semibold));Text("На экране — каждые 5 секунд. История — раз в 5 минут. Сервер продолжает сбор при закрытом приложении.").font(.caption).foregroundStyle(.secondary);Button(model.paused ? "Возобновить обновление экрана" : "Приостановить обновление экрана"){if model.paused{model.paused=false;model.resume()}else{model.pause()}}.font(.subheadline)}}
-            EnergyCard{VStack(alignment:.leading,spacing:12){Label("Виджеты",systemImage:"rectangle.grid.1x2").font(.system(size:15,weight:.semibold));Text("Удерживайте экран Домой → Изменить → Добавить виджет → Glass Energy. Доступны три размера и виджеты экрана блокировки.").font(.caption).foregroundStyle(.secondary);Text("Частотой обновления управляет iOS, обычно это 15–60 минут. Время снимка всегда указано.").font(.caption2).foregroundStyle(.secondary);if let error=model.widgetError{Text(error).font(.caption2).foregroundStyle(.secondary)}}}
+            EnergyCard{VStack(alignment:.leading,spacing:12){Label("Виджеты",systemImage:"rectangle.grid.1x2").font(.system(size:15,weight:.semibold));Text("Удерживайте экран Домой → Изменить → Добавить виджет → Glass Energy. Доступны три размера и виджеты экрана блокировки.").font(.caption).foregroundStyle(.secondary);Text("Частотой обновления управляет iOS, обычно это 15–60 минут. На виджетах экрана Домой указано время снимка.").font(.caption2).foregroundStyle(.secondary);if let error=model.widgetError{Text(error).font(.caption2).foregroundStyle(.secondary)}}}
             EnergyCard{DisclosureGroup("Прямое домашнее подключение"){
                 VStack(alignment:.leading,spacing:12){TextField("IP логгера",text:$ip).keyboardType(.decimalPad).textFieldStyle(.roundedBorder);TextField("Номер модуля",text:$pn).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder);Text("Переключает логгер с VPS на iPhone и работает только при открытом приложении.").font(.caption).foregroundStyle(.secondary);Button("Переключить на прямой Wi-Fi"){directConfirm=true}}.padding(.top,12)
             }.font(.subheadline)}
