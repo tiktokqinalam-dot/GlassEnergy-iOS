@@ -125,5 +125,22 @@ final class EnergyCoreTests: XCTestCase {
         XCTAssertTrue(s.gridSupportingHome)
     }
 
+    func testPowerBalancePreservesBatterySignAndRequiresMeasurements() {
+        var s=EnergySnapshot(timestamp:Date(),values:["grid_power":462,"pv_power":0,"output_power":445,"battery_average_power":-39])
+        XCTAssertEqual(s.powerBalance,56)
+        s.values["battery_average_power"]=100
+        XCTAssertEqual(s.powerBalance,-83)
+        s.values.removeValue(forKey:"pv_power")
+        XCTAssertNil(s.powerBalance)
+    }
+    func testHistorySummaryDoesNotIntegrateMissingIntervals() {
+        let rows=[HistoryPoint(ts:1000,load:360,pv:0,grid:0,battery:-400,voltage:26,soc:nil),HistoryPoint(ts:1060,load:360,pv:0,grid:0,battery:-400,voltage:26,soc:nil),HistoryPoint(ts:10000,load:360,pv:0,grid:0,battery:-400,voltage:26,soc:nil)]
+        let summary=HistorySummary.calculate(rows,maximumGap:75)
+        XCTAssertEqual(summary?.observedSeconds,60)
+        XCTAssertEqual(summary?.meanHomeWatts,360)
+        XCTAssertEqual(summary?.homeKWh,0.006)
+        XCTAssertNil(HistorySummary.calculate([rows[0],rows[2]],maximumGap:75))
+    }
+
 }
 

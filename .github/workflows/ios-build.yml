@@ -11,6 +11,22 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Select newest stable Xcode
+        run: |
+          python3 - <<'PYCODE'
+          import glob,os,pathlib,plistlib,re
+          apps=[]
+          for path in glob.glob('/Applications/Xcode*.app'):
+              if 'beta' in path.lower(): continue
+              try:
+                  version=plistlib.loads(pathlib.Path(path,'Contents/Info.plist').read_bytes())['CFBundleShortVersionString']
+                  apps.append((tuple(map(int,re.findall(r'\d+',version))),path))
+              except (OSError,KeyError,ValueError): pass
+          if apps:
+              path=max(apps)[1]+'/Contents/Developer'
+              with open(os.environ['GITHUB_ENV'],'a') as file:file.write('DEVELOPER_DIR='+path+'\n')
+              print('Selected',path)
+          PYCODE
       - name: Locate project
         run: |
           PROJECT_DIR=$(find . -name GlassEnergy.xcodeproj -type d -print -quit)
@@ -19,13 +35,23 @@ jobs:
       - name: Compile simulator app and widget
         run: |
           cd "$ENERGY_PROJECT"
+          xcodebuild -version
           xcodebuild -project GlassEnergy.xcodeproj -scheme GlassEnergy -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-simulator CODE_SIGNING_ALLOWED=NO build
       - name: Test core and build unsigned IPA
         run: |
           cd "$ENERGY_PROJECT"
           bash Scripts/build_ipa.sh
+      - name: Capture real iPhone previews
+        run: |
+          cd "$ENERGY_PROJECT"
+          python3 Scripts/capture_previews.py
       - uses: actions/upload-artifact@v4
         with:
           name: GlassEnergy-iPhone-IPA
           path: '**/output/*.ipa'
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassEnergy-iPhone-Previews
+          path: '**/output/previews/*.png'
           if-no-files-found: error

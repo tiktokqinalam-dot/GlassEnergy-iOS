@@ -112,3 +112,19 @@ struct ServerHistory: Decodable {
         return self
     }
 }
+
+struct HistorySummary {
+    var homeKWh:Double
+    var meanHomeWatts:Double
+    var observedSeconds:Double
+    static func calculate(_ points:[HistoryPoint],maximumGap:Double)->HistorySummary? {
+        var wh=0.0,seconds=0.0
+        for (a,b) in zip(points,points.dropFirst()) {
+            let dt=b.ts-a.ts
+            guard dt>0,dt<=maximumGap,a.load.isFinite,b.load.isFinite else{continue}
+            wh += (max(0,a.load)+max(0,b.load))*0.5*dt/3600;seconds += dt
+        }
+        guard seconds>0 else{return nil}
+        return Self(homeKWh:wh/1000,meanHomeWatts:wh*3600/seconds,observedSeconds:seconds)
+    }
+}

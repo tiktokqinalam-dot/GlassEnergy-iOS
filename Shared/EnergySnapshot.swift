@@ -34,6 +34,15 @@ struct EnergySnapshot: Codable {
         if lowPowerDischarge { return "Небольшой расход батареи" }
         return batteryPower < -20 ? "Питает ваш дом" : batteryPower > 20 ? "Батарея заряжается" : "Батарея в ожидании"
     }
+    var powerBalance: Double? {
+        guard let grid=value("grid_power"),let pv=value("pv_power"),let load=value("output_power"),let battery=value("battery_average_power") else{return nil}
+        return grid+pv-load-battery
+    }
+    var reserveHeadline: String { gridSupportingHome ? "От сети" : displayedRuntimeMinutes.map { "≈ " + durationWords($0) } ?? "—" }
+    var chargeHeadline: String { chargeComplete == true ? "Заряжена" : chargeScenario ? "Ожидание" : chargeMinutes.map { "≈ " + durationWords($0) } ?? "—" }
+    static var designPreview:Self {
+        Self(timestamp:Date(),values:["operating_mode":3,"battery_percent":78,"battery_voltage":26.1,"battery_average_power":-584,"battery_average_current":-22.4,"output_power":472,"grid_power":0,"grid_voltage":0,"pv_power":0,"output_voltage":230,"output_frequency":50,"load_percent":11,"inverter_temperature":28],runtimeMinutes:225,chargeMinutes:120,runtimeScenario:false,chargeScenario:true,demo:true)
+    }
     func stale(at date: Date = Date()) -> Bool { demo || cloudConnected == false || date.timeIntervalSince(timestamp) > 30 || timestamp.timeIntervalSince(date) > 60 }
     static var preview: Self {
         Self(timestamp: Date(), values: ["battery_percent": 100, "battery_voltage": 28.2,
