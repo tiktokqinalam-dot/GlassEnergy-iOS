@@ -13,7 +13,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import socket,json,concurrent.futures,datetime
-          endpoints=[('217.24.170.234',22136),('217.24.170.234',42721),('cloudaxis.com.ua',443),('github.com',443)]
+          endpoints=[('217.24.170.234',22136),('217.24.170.234',42721),('217.24.170.234',8899),('cloudaxis.com.ua',443),('github.com',443)]
           def check(endpoint):
               host,port=endpoint
               result={'host':host,'port':port,'time_utc':datetime.datetime.now(datetime.timezone.utc).isoformat()}
