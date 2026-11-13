@@ -36,7 +36,7 @@ jobs:
         run: |
           cd "$ENERGY_PROJECT"
           xcodebuild -version
-          xcodebuild -project GlassEnergy.xcodeproj -scheme GlassEnergy -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-simulator CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project GlassEnergy.xcodeproj -scheme GlassEnergy -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-simulator ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
       - name: Test core and build unsigned IPA
         run: |
           cd "$ENERGY_PROJECT"

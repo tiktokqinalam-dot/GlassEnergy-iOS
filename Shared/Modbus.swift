@@ -25,9 +25,14 @@ enum Modbus {
         guard bytes.count == Int(count)*2+5, bytes[0] == 1, bytes[1] == 3, Int(bytes[2]) == Int(count)*2 else {
             throw ProtocolError.invalid("Неожиданный ответ Modbus")
         }
-        return Dictionary(uniqueKeysWithValues: (0..<Int(count)).map { i in
-            (start+UInt16(i), UInt16(bytes[3+i*2])<<8 | UInt16(bytes[4+i*2]))
-        })
+        var registers: [UInt16: UInt16] = [:]
+        for offset in 0..<Int(count) {
+            let index = 3 + offset * 2
+            let high = UInt16(bytes[index]) << 8
+            let low = UInt16(bytes[index + 1])
+            registers[start + UInt16(offset)] = high | low
+        }
+        return registers
     }
     struct Field: Decodable {
         var key: String; var register: UInt16; var divisor: Double?; var signed: Bool?; var word_count: Int?
