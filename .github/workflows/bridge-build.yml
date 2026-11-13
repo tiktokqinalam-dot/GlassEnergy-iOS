@@ -1,0 +1,48 @@
+name: Validate and package SmartESS bridge
+on:
+  push:
+    branches: [main]
+    paths: ['Server/Bridge/**', '.github/workflows/bridge-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bridge:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: Server/Bridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Python protocol and request-ownership tests
+        run: python -m unittest discover -s tests -v
+      - name: Rust freshness, protocol and forecast tests
+        run: cargo test --locked --manifest-path collector/Cargo.toml --lib --bins --tests
+      - name: Build static Linux collector
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked --manifest-path collector/Cargo.toml --target x86_64-unknown-linux-musl
+      - name: Validate actual observation ingestion
+        env:
+          COLLECTOR_BIN: collector/target/x86_64-unknown-linux-musl/release/glass-energy-collector
+        run: python -m unittest discover -s tests -p test_ingestion.py -v
+      - name: Prepare deployment package
+        run: |
+          mkdir -p output/package
+          cp collector/target/x86_64-unknown-linux-musl/release/glass-energy-collector output/package/collector
+          cp server/bridge.py installer/activate.py output/package/
+          tar -czf output/glass-energy-bridge-0.5.tar.gz -C output/package collector bridge.py activate.py
+          cp installer/Fix-Connection.ps1 installer/FIX.cmd installer/ROLLBACK.cmd README.md output/
+          cp LICENSE.txt MPL-2.0.txt THIRD_PARTY_NOTICES.txt output/
+          sha256sum output/glass-energy-bridge-0.5.tar.gz > output/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassEnergy-Bridge-0.5-validated
+          path: Server/Bridge/output/
+          if-no-files-found: error

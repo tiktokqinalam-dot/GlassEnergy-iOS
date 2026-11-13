@@ -1,0 +1,2 @@
+The register map is adapted from EyeBond Local (MPL-2.0): https://github.com/groove-max/ha-eybond-local . Source is provided in collector/registers.json and the complete license in MPL-2.0.txt.
+Rust dependencies serde/serde_json and their transitive dependencies use MIT or Apache-2.0 licenses. Cargo.lock records exact versions. The original Rust monitor code is distributed under LICENSE.txt (MIT).

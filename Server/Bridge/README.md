@@ -1,0 +1,13 @@
+# Glass Energy Bridge 0.5 · guarded migration
+
+This changes the logger's primary cloud endpoint to the user's VPS and relays the original SmartESS AT/RTU stream to dtu_ess.eybond.com:18899. It does not replace the SmartESS account, HTTPS API token, certificate or measurement history. Generated inverter traffic is restricted to FC03 Protocol-1 identification and live-register reads. Existing manufacturer requests keep one ordered response owner; unknown wire formats and ownership timeouts close that session.
+
+The exact Wi-Fi.DTU firmware 8.50.12.3 and original endpoint are checked before any endpoint write. No factory reset, firmware upload, UART-setting write or inverter-setting write is generated. The module's documented RESET=S restarts only its communication program. The original endpoint and old service unit are backed up on the VPS. The previous collector executable remains in place for rollback.
+
+Run FIX.cmd from the home network and keep its console open. The helper uploads the server package, requests SSH authentication locally, and supplies the temporary UDP callback only for discovery. It automatically stops that callback BEFORE permanent-route testing. Activation requires fresh Protocol-1 data and successful SmartESS exchanges, then forcibly closes the bridge session and verifies autonomous reconnection without home callback packets.
+
+This is a new transport route. Synthetic tests cannot prove compatibility with a physical module. Installation reports success only after the on-device checks pass. If they fail, the helper attempts to restore the original SmartESS endpoint through the home callback. An explicit ROLLBACK_INCOMPLETE marker means restoration is NOT confirmed: leave the computer connected to home Wi-Fi/Ethernet and run ROLLBACK.cmd. A provider firewall blocking TCP18899 can prevent activation; no router port forwarding is required. The VPS needs Python3.10+ and x86_64 Linux. Existing installation and access on SSH22136 are required.
+
+Do not send connection.json, bridge.json or the VPS's module backup publicly: they contain network addresses and a module identifier. Runtime credentials/identifiers are not embedded in source. This installer does not ask for the SmartESS password.
+
+Sources informing the protocol choice: Eybond Wi-Fi.RTU Kit-12 Product Manual (2022), sections on CLDSRVHOST1 and RESET=S; groove-max/ha-eybond-local collector_cloud_profiles.json and collector/at.py (SmartESS AT family, dtu_ess.eybond.com:18899). The bridge implementation is independently written. Existing register mapping remains MPL-2.0; other project source MIT.
