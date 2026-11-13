@@ -156,44 +156,25 @@ struct AppShell:View {
         if let i=CommandLine.arguments.firstIndex(of:"--preview-tab"),CommandLine.arguments.count>i+1{return EnergyTab(rawValue:CommandLine.arguments[i+1]) ?? .overview};return .overview
     }()
     var body:some View {
-        NavigationStack {
+        Group {
             if CommandLine.arguments.contains("--preview-widgets") { WidgetPreviewGallery() }
             else {
-                ZStack(alignment:.top) {
-                    switch tab {
-                    case .overview:OverviewPage(openSettings:{tab = .settings},openDevice:{tab = .device})
-                    case .history:HistoryPage()
-                    case .device:DevicePage()
-                    case .settings:SettingsPage(onConnected:{tab = .overview})
-                    }
-                }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
-                 .background(Color.energyBackground.ignoresSafeArea())
-                 .safeAreaInset(edge:.bottom,spacing:0){GlassDock(selection:$tab).padding(.horizontal,20).padding(.top,8).padding(.bottom,8)}
-                 .toolbar(.hidden,for:.navigationBar)
+                TabView(selection:$tab) {
+                    OverviewPage(openSettings:{tab = .settings},openDevice:{tab = .device})
+                        .tabItem{Label("Обзор",systemImage:EnergyTab.overview.icon)}.tag(EnergyTab.overview)
+                    HistoryPage()
+                        .tabItem{Label("История",systemImage:EnergyTab.history.icon)}.tag(EnergyTab.history)
+                    DevicePage()
+                        .tabItem{Label("Станция",systemImage:EnergyTab.device.icon)}.tag(EnergyTab.device)
+                    SettingsPage(onConnected:{tab = .overview})
+                        .tabItem{Label("Настройки",systemImage:EnergyTab.settings.icon)}.tag(EnergyTab.settings)
+                }.tint(.energyOrange)
                  .onOpenURL{url in if let host=url.host,let target=EnergyTab(rawValue:host){tab=target}}
             }
-        }
+        }.background(Color.energyBackground.ignoresSafeArea())
     }
 }
-struct GlassDock:View {
-    @Binding var selection:EnergyTab
-    @Namespace private var namespace
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var body:some View {
-        HStack(spacing:3) {
-            ForEach(EnergyTab.allCases,id:\.self){tab in
-                Button {selection=tab} label:{
-                    VStack(spacing:4){Image(systemName:tab.icon).font(.system(size:19,weight:.medium));Text(tab.title).font(.system(size:10,weight:.medium))}
-                        .foregroundStyle(selection==tab ? Color.energyOrange : .secondary)
-                        .frame(maxWidth:.infinity).frame(height:54)
-                        .background{if selection==tab{Capsule().fill(Color.energyOrange.opacity(0.13)).matchedGeometryEffect(id:"selected",in:namespace)}}
-                        .contentShape(Capsule())
-                }.buttonStyle(.plain).accessibilityLabel(tab.title).accessibilityAddTraits(selection==tab ? .isSelected : [])
-            }
-        }.padding(5).modifier(GlassDockSurface()).shadow(color:.black.opacity(0.16),radius:16,y:6).frame(maxWidth:400)
-         .animation(reduceMotion ? nil : .spring(response:0.32,dampingFraction:0.82),value:selection)
-    }
-}
+
 struct PageHeading:View {
     let title:String
     var subtitle="Домашняя станция"
