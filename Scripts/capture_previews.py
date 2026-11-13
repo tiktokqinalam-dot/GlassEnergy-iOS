@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Render real SwiftUI layouts in iOS Simulator with explicitly marked demo data."""
-import json,pathlib,subprocess,time
+import json,pathlib,subprocess,time,re
 root=pathlib.Path(__file__).resolve().parents[1]
 out=root/'output/previews';out.mkdir(parents=True,exist_ok=True)
 def command(*args):
     print('Running:',*args,flush=True)
     return subprocess.check_output(args,text=True,timeout=240).strip()
 runtimes=json.loads(command('xcrun','simctl','list','runtimes','--json'))['runtimes']
-runtime=max((r for r in runtimes if r.get('isAvailable') and r['name'].startswith('iOS ')),key=lambda r:tuple(int(x) for x in r['version'].split('.')))
+runtime=max((r for r in runtimes if r.get('isAvailable') and re.fullmatch(r'com\.apple\.CoreSimulator\.SimRuntime\.iOS-\d+(?:-\d+)*',r['identifier'])),key=lambda r:tuple(int(x) for x in r['version'].split('.')))
 app=root/'build-simulator/Build/Products/Debug-iphonesimulator/GlassEnergy.app'
 for kind,shots in [('iPhone-14-Pro',['overview','history','device','settings','widgets']),('iPhone-SE-3rd-generation',['overview'])]:
     device=command('xcrun','simctl','create','GlassEnergy-preview-'+kind,'com.apple.CoreSimulator.SimDeviceType.'+kind,runtime['identifier'])
