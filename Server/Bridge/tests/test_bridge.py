@@ -59,7 +59,8 @@ class Integration(unittest.IsolatedAsyncioTestCase):
                     for query,expected in [
                         (b'AT+DTUPN?\r\n',b'AT+DTUPN:TEST123456\r\n'),
                         (b'AT+CLDSRVHOST1?\r\n',b'AT+CLDSRVHOST1:dtu_ess.eybond.com,18899,TCP\r\n'),
-                        (b.read_request(184,1),response([1]))]:
+                        (b.read_request(184,1),response([1])),
+                        (b.read_request(201,34),response(list(range(34))))]:
                         await b.send(writer,query);self.assertEqual(await b.message(reader,True),expected)
                     await own_seen.wait()
                     # Arrives while our live request owns the module socket.
@@ -89,7 +90,8 @@ class Integration(unittest.IsolatedAsyncioTestCase):
                         elif q==b.read_request(184,1):r=response([1])
                         elif q==b.read_request(100,1):r=response([777])
                         elif q==b.read_request(201,34):
-                            own_seen.set();await asyncio.sleep(.12);r=response(list(range(34)))
+                            if seen.count(b.read_request(201,34)) >= 2:own_seen.set()
+                            await asyncio.sleep(.12);r=response(list(range(34)))
                         else:raise AssertionError(q.hex())
                         # Fragment every response so TCP boundaries cannot be assumed.
                         for offset in range(0,len(r),3):await b.send(writer,r[offset:offset+3])
@@ -100,6 +102,7 @@ class Integration(unittest.IsolatedAsyncioTestCase):
                 row=json.loads(Path(cfg['observation_file']).read_text())
                 self.assertEqual(len(row['registers']),34);self.assertEqual(row['registers']['234'],33)
                 self.assertTrue(bridge.health['protocol_verified'])
+                self.assertGreater(bridge.health['last_cloud_measurement_at'],0)
                 self.assertIn(b.read_request(100,1),seen)
             finally:
                 await b.close(writer);task.cancel();await asyncio.gather(task,return_exceptions=True)

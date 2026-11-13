@@ -230,6 +230,10 @@ class Bridge:
                     self.status(last_cloud_reply_at=time.time())
                     if not request.startswith(b'AT+') and request[1] in (3, 4) and not frame[1] & 128:
                         raw_ready = True
+                        start = int.from_bytes(request[2:4], 'big')
+                        count = int.from_bytes(request[4:6], 'big')
+                        if start <= 234 and start + count > 201:
+                            self.status(last_cloud_measurement_at=time.time())
                 elif frame[1] & 128:
                     disable_polls_until = time.monotonic() + 60
                     LOG.warning('OWN_READ_EXCEPTION code=%s', frame[2])

@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import time
@@ -22,7 +23,9 @@ UNIT=Path('/etc/systemd/system/glass-energy-collector.service')
 BRIDGE_UNIT=Path('/etc/systemd/system/glass-energy-bridge.service')
 DATA=Path('/var/lib/glass-energy')
 
-def emit(text):print(text,flush=True)
+def emit(text):
+    try:print(text,flush=True)
+    except BrokenPipeError:pass
 
 def system(*args,check=True):
     return subprocess.run(['systemctl',*args],check=check,stdout=subprocess.DEVNULL)
@@ -77,7 +80,8 @@ def healthy(after):
         row=json.loads((DATA/'snapshot.json').read_text())
         return (h.get('connected') and h.get('cloud_connected') and h.get('protocol_verified')
             and h.get('last_measurement_at',0)>after and time.time()-h['last_measurement_at']<18
-            and h.get('last_cloud_reply_at',0)>after and row.get('connected')
+            and h.get('last_cloud_reply_at',0)>after and h.get('last_cloud_measurement_at',0)>after
+            and row.get('connected')
             and row.get('timestamp',0)>after and time.time()-row['timestamp']<18)
     except (OSError,ValueError,KeyError,TypeError):return False
 
@@ -104,13 +108,22 @@ def rollback(listener, state, connected=None):
     sock=None
     try:
         sock,_=accept_module(listener,state['pn'],120)
-        write_endpoint(sock,state['original_endpoint'])
-        restart_module(sock)
+        current=query(sock,'CLDSRVHOST1')
+        if current!=state['original_endpoint']:
+            write_endpoint(sock,state['original_endpoint'])
+            restart_module(sock)
         emit('ORIGINAL_SMARTESS_ENDPOINT_RESTORED')
+    except Exception:
+        # Never disable the only remaining route if endpoint restoration has
+        # NOT been confirmed. Keep the bridge available for reconnect/retry.
+        if CONFIG.exists():system('start','glass-energy-bridge',check=False)
+        raise
+    else:
+        restore_services()
+        if CONFIG.exists():CONFIG.unlink()
     finally:
         if sock:sock.close()
-        restore_services()
-    if CONFIG.exists():CONFIG.unlink()
+
 
 def activate(host, rollback_only=False):
     if os.geteuid()!=0:raise PermissionError('root_required')
@@ -177,4 +190,7 @@ def activate(host, rollback_only=False):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--server-host',required=True);p.add_argument('--rollback',action='store_true')
-    a=p.parse_args();activate(a.server_host,a.rollback)
+    a=p.parse_args()
+    def interrupted(signum,frame):raise InterruptedError('setup_interrupted')
+    signal.signal(signal.SIGHUP,interrupted);signal.signal(signal.SIGTERM,interrupted)
+    activate(a.server_host,a.rollback)
