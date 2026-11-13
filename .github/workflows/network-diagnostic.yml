@@ -1,0 +1,27 @@
+name: VPS reachability diagnostic
+on:
+  push:
+    branches: [diagnostics/vps-network]
+permissions:
+  contents: read
+jobs:
+  network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check public TCP endpoints without credentials
+        run: |
+          python3 - <<'PY'
+          import socket,json,concurrent.futures,datetime
+          endpoints=[('217.24.170.234',22136),('217.24.170.234',42721),('cloudaxis.com.ua',443),('github.com',443)]
+          def check(endpoint):
+              host,port=endpoint
+              result={'host':host,'port':port,'time_utc':datetime.datetime.now(datetime.timezone.utc).isoformat()}
+              try:
+                  with socket.create_connection((host,port),timeout=8): result['result']='TCP_CONNECTED'
+              except Exception as error:
+                  result.update(result='FAILED',error_type=type(error).__name__,detail=str(error))
+              return result
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              for result in pool.map(check,endpoints):print(json.dumps(result))
+          PY
