@@ -105,6 +105,33 @@ class Integration(unittest.IsolatedAsyncioTestCase):
                 await b.close(writer);task.cancel();await asyncio.gather(task,return_exceptions=True)
                 gateway.close();upstream.close();await gateway.wait_closed();await upstream.wait_closed()
 
+    async def test_own_timeout_closes_ambiguous_socket_without_fake_measurement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            async def cloud(reader,writer):
+                try:
+                    await b.send(writer,b.read_request(184,1))
+                    await b.message(reader,True)
+                    await reader.read()
+                finally:await b.close(writer)
+            upstream=await asyncio.start_server(cloud,'127.0.0.1',0)
+            cfg={'pn':'TEST123456','upstream_host':'127.0.0.1','upstream_port':upstream.sockets[0].getsockname()[1],
+                 'original_endpoint':'dtu_ess.eybond.com,18899,TCP','bridge_endpoint':'server.example,18899,TCP',
+                 'health_file':tmp+'/health.json','observation_file':tmp+'/observation.json','poll_seconds':.01,'own_timeout':.15}
+            bridge=b.Bridge(cfg);gateway=await asyncio.start_server(bridge.handle,'127.0.0.1',0)
+            reader,writer=await asyncio.open_connection('127.0.0.1',gateway.sockets[0].getsockname()[1])
+            try:
+                self.assertEqual(await b.message(reader),b'AT+DTUPN?\r\n')
+                await b.send(writer,b'AT+DTUPN:TEST123456\r\n')
+                for _ in range(2):
+                    self.assertEqual(await b.message(reader),b.read_request(184,1))
+                    await b.send(writer,response([1]))
+                self.assertEqual(await asyncio.wait_for(b.message(reader),2),b.read_request(201,34))
+                self.assertEqual(await asyncio.wait_for(reader.read(),1),b'')
+                self.assertFalse(Path(cfg['observation_file']).exists())
+            finally:
+                await b.close(writer);gateway.close();upstream.close()
+                await gateway.wait_closed();await upstream.wait_closed()
+
     async def test_wrong_identity_cannot_replace_session_or_create_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg={'pn':'TEST123456','health_file':tmp+'/health.json','observation_file':tmp+'/observation.json'}

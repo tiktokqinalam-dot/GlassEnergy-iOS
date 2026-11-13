@@ -20,6 +20,12 @@ jobs:
           python-version: '3.10'
       - name: Python protocol and request-ownership tests
         run: python -m unittest discover -s tests -v
+      - name: Validate Windows helper syntax
+        shell: pwsh
+        run: |
+          $tokens=$null; $parseErrors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD "installer/Fix-Connection.ps1"), [ref]$tokens, [ref]$parseErrors) | Out-Null
+          if ($parseErrors.Count) { $parseErrors | Format-List; throw "Invalid Windows helper syntax" }
       - name: Rust freshness, protocol and forecast tests
         run: cargo test --locked --manifest-path collector/Cargo.toml --lib --bins --tests
       - name: Build static Linux collector
