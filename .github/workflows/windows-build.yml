@@ -1,0 +1,60 @@
+name: Build Windows application and setup
+on:
+  push:
+    branches: [main]
+    paths: ['Desktop/**', '.github/workflows/windows-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      RUSTFLAGS: '-C target-feature=+crt-static'
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: Desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust protocol, configuration and forecast tests
+        run: |
+          cargo test --locked --manifest-path app/Cargo.toml --lib --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test pinned TLS client
+        run: |
+          cargo build --locked --manifest-path app/Cargo.toml --example cloud_check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PATH += ';C:\Program Files\Git\usr\bin'
+          python app/tests/test_cloud_tls.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build native Windows application and UI renderer
+        run: |
+          cargo build --release --locked --manifest-path app/Cargo.toml --bin glass-energy --example render
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Render actual application layouts with demo data
+        run: |
+          New-Item -ItemType Directory -Force output/previews | Out-Null
+          & app/target/release/examples/render.exe output/previews/Windows-overview.png --chart-check
+          & app/target/release/examples/render.exe output/previews/Windows-small.png --small --short --chart-check
+          & app/target/release/examples/render.exe output/previews/Windows-settings.png --settings --saved-servers
+          & app/target/release/examples/render.exe output/previews/Windows-history.png --history --chart-check
+          & app/target/release/examples/render.exe output/previews/Windows-grid.png --full-battery
+          & app/target/release/examples/render.exe output/previews/Windows-light.png --light --white --chart-check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile standalone Windows setup
+        run: |
+          $iscc = Get-ChildItem 'C:\Program Files (x86)\Inno Setup*\ISCC.exe' | Select-Object -Last 1
+          if (!$iscc) { throw 'Inno Setup not found' }
+          & $iscc.FullName installer/GlassEnergy.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test installation, upgrade and uninstallation
+        run: ./scripts/test-installer.ps1
+      - name: Package portable edition and checksums
+        run: python scripts/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassEnergy-Windows-4.0
+          path: Desktop/output/
+          if-no-files-found: error

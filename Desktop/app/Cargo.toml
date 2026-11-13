@@ -1,0 +1,28 @@
+[package]
+name = "glass-energy"
+version = "4.0.0"
+edition = "2024"
+description = "Native read-only ANENJI energy monitor"
+license = "MIT"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+egui = "=0.33.3"
+base64 = "0.22"
+sha2 = "0.10"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "=0.33.3", default-features = false, features = ["default_fonts", "glow"] }
+raw-window-handle = "0.6"
+
+[dev-dependencies]
+png = "0.17"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = 2
+strip = true
