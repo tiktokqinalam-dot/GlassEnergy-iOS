@@ -11,8 +11,10 @@ getent passwd glass-energy >/dev/null || useradd --system --home-dir /var/lib/gl
 install -d -m 750 -o root -g glass-energy /etc/glass-energy
 install -d -m 750 -o glass-energy -g glass-energy /var/lib/glass-energy
 install -d -m 755 /opt/glass-energy
-install -m 755 collector /opt/glass-energy/collector
-install -m 644 api.py /opt/glass-energy/api.py
+install -m 755 collector /opt/glass-energy/collector.new
+mv -f /opt/glass-energy/collector.new /opt/glass-energy/collector
+install -m 644 api.py /opt/glass-energy/api.py.new
+mv -f /opt/glass-energy/api.py.new /opt/glass-energy/api.py
 if [ ! -f /etc/glass-energy/server.crt ] || [ ! -f /etc/glass-energy/server.key ]; then
  openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj '/CN=Glass Energy' -addext 'subjectAltName=IP:217.24.170.234' -keyout /etc/glass-energy/server.key -out /etc/glass-energy/server.crt >/dev/null 2>&1
 fi
@@ -93,7 +95,7 @@ p=pathlib.Path('/root/glass-energy-connection.txt');p.write_text(code+'\n');os.c
 ctx=ssl.create_default_context(cafile=cfg['cert']);ctx.check_hostname=False
 req=urllib.request.Request('https://127.0.0.1:42721/v1/snapshot',headers={'Authorization':'Bearer '+cfg['token']})
 with urllib.request.urlopen(req,context=ctx,timeout=8) as r:json.load(r)
-print('\nSERVER_INSTALLED: collector TCP 8899; HTTPS API TCP 42721\n')
+print('\nSERVER_INSTALLED version=0.3.0: collector TCP 8899; HTTPS API TCP 42721\n')
 print('IPHONE_CONNECTION_CODE (private; paste into Glass Energy settings):\n'+code+'\n')
 print('The code is also saved in /root/glass-energy-connection.txt')
 PY

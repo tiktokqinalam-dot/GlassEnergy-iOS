@@ -1,4 +1,4 @@
-import base64, hashlib, importlib.util, json, os, pathlib, socket, ssl, struct, subprocess, tempfile, threading, time, unittest, urllib.error, urllib.request
+import contextlib, base64, hashlib, importlib.util, json, os, pathlib, socket, ssl, struct, subprocess, tempfile, threading, time, unittest, urllib.error, urllib.request
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('energy_api',ROOT/'server/api.py');api=importlib.util.module_from_spec(spec);spec.loader.exec_module(api)
 
@@ -29,7 +29,66 @@ def wait(predicate, seconds=8):
         time.sleep(.05)
     raise AssertionError('condition timed out')
 
+@contextlib.contextmanager
+def running_collector():
+    with tempfile.TemporaryDirectory() as folder:
+        directory=pathlib.Path(folder);port=free_port();log=(directory/'log').open('w')
+        process=subprocess.Popen([os.environ['ENERGY_COLLECTOR'],'--bind',f'127.0.0.1:{port}','--data-dir',str(directory),'--pn','EMULATOR'],stdout=log,stderr=log)
+        sockets=[]
+        def connect(identity='EMULATOR',echo=False):
+            stream=wait(lambda:socket.create_connection(('127.0.0.1',port),timeout=1));stream.settimeout(12);sockets.append(stream)
+            if exact(stream,11)!=b'AT+DTUPN?\r\n':raise AssertionError('identity query')
+            answer=f'AT+DTUPN:{identity}\r\n'.encode()
+            stream.sendall((b'\r\nAT+DTUPN?\r\n' if echo else b'')+answer)
+            if identity=='EMULATOR':
+                request=exact(stream,8)
+                if struct.unpack('>HH',request[2:6])!=(184,1):raise AssertionError('protocol query')
+                frame=bytes([1,3,2,0,1]);stream.sendall(frame+struct.pack('<H',crc(frame)))
+            return stream
+        try:yield directory,process,connect
+        finally:
+            for stream in sockets:stream.close()
+            process.terminate();process.wait(timeout=5);log.close()
+def live_request(stream):
+    request=exact(stream,8)
+    if crc(request)!=0 or struct.unpack('>HH',request[2:6])!=(201,34):raise AssertionError('live request')
+def live_frame(load=397):
+    values={213:load,215:261,217:65025,229:26}
+    frame=bytes([1,3,68])+b''.join(struct.pack('>H',values.get(n,0)) for n in range(201,235))
+    return frame+struct.pack('<H',crc(frame))
+
 class ServerTests(unittest.TestCase):
+    def test_delayed_partial_reply_recovers_without_fake_samples(self):
+        with running_collector() as (directory,process,connect):
+            stream=connect();live_request(stream);stream.sendall(live_frame())
+            path=directory/'snapshot.json';first=wait(lambda:json.loads(path.read_text()))
+            live_request(stream);sent_at=time.time();frame=live_frame(456);stream.sendall(frame[:7])
+            time.sleep(9) # Beyond the old 8-second deadline, with a partial RTU frame.
+            unchanged=json.loads(path.read_text());self.assertEqual(unchanged['timestamp'],first['timestamp'])
+            stream.sendall(frame[7:])
+            recovered=wait(lambda:(row if (row:=json.loads(path.read_text()))['values']['output_power']==456 else None))
+            self.assertTrue(recovered['connected']);self.assertLess(abs(recovered['timestamp']-sent_at),1)
+            self.assertGreater(time.time()-recovered['timestamp'],8)
+            self.assertIn('DATA_RESUMED',(directory/'log').read_text());self.assertIsNone(process.poll())
+            self.assertEqual(sum(len(p.read_text().splitlines()) for p in directory.glob('telemetry-*.jsonl')),2)
+    def test_bad_identity_cannot_interrupt_active_logger_and_verified_reconnect_can(self):
+        with running_collector() as (directory,process,connect):
+            old=connect();live_request(old);old.sendall(live_frame())
+            path=directory/'snapshot.json';first=wait(lambda:json.loads(path.read_text()))
+            live_request(old) # Leave the old connection stalled on its pending response.
+            bad=connect(identity='OTHER');self.assertEqual(bad.recv(1),b'')
+            unchanged=json.loads(path.read_text());self.assertTrue(unchanged['connected']);self.assertEqual(unchanged['timestamp'],first['timestamp'])
+            started=time.monotonic();replacement=connect(echo=True);live_request(replacement);replacement.sendall(live_frame(555))
+            recovered=wait(lambda:(row if (row:=json.loads(path.read_text()))['values']['output_power']==555 else None))
+            self.assertLess(time.monotonic()-started,3);self.assertTrue(recovered['connected']);self.assertEqual(old.recv(1),b'')
+            self.assertIn('CANDIDATE_REJECTED',(directory/'log').read_text());self.assertIsNone(process.poll())
+    def test_bad_crc_is_never_published_as_new_measurement(self):
+        with running_collector() as (directory,process,connect):
+            stream=connect();live_request(stream);stream.sendall(live_frame())
+            path=directory/'snapshot.json';first=wait(lambda:json.loads(path.read_text()))
+            live_request(stream);frame=bytearray(live_frame(999));frame[-1]^=1;stream.sendall(frame)
+            offline=wait(lambda:(row if not (row:=json.loads(path.read_text()))['connected'] else None))
+            self.assertEqual(offline['timestamp'],first['timestamp']);self.assertEqual(offline['values']['output_power'],397)
     def test_snapshot_age_and_waiting(self):
         with tempfile.TemporaryDirectory() as d:
             p=pathlib.Path(d)/'snapshot.json'

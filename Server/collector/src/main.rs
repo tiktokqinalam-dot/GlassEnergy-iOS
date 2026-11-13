@@ -1,46 +1,22 @@
 //! Persistent read-only Protocol 1 collector. No inverter setting writes.
 mod learning;
-use glass_energy::monitor::{Sample, decode, identify, now, read_registers};
+mod recovery;
+use glass_energy::monitor::{Sample, decode, now, read_registers};
+use recovery::{Pending, RecoverySocket, identify_logger};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     fs::{self, OpenOptions},
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
-struct DeadlineStream {
-    stream: TcpStream,
-    deadline: Instant,
-}
-impl DeadlineStream {
-    fn begin(&mut self) {
-        self.deadline = Instant::now() + Duration::from_secs(8);
-    }
-    fn remaining(&self) -> io::Result<Duration> {
-        self.deadline
-            .checked_duration_since(Instant::now())
-            .filter(|d| !d.is_zero())
-            .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "operation deadline"))
-    }
-}
-impl Read for DeadlineStream {
-    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
-        self.stream.set_read_timeout(Some(self.remaining()?))?;
-        self.stream.read(b)
-    }
-}
-impl Write for DeadlineStream {
-    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-        self.stream.set_write_timeout(Some(self.remaining()?))?;
-        self.stream.write(b)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        self.stream.flush()
-    }
-}
 fn atomic(dir: &Path, row: &Value) -> io::Result<()> {
     let temp = dir.join("snapshot.json.tmp");
     fs::write(&temp, serde_json::to_vec(row)?)?;
@@ -90,25 +66,26 @@ fn make_snapshot(values: &BTreeMap<String, f64>, history: &[Sample], dir: &Path)
     json!({"schema_version":1,"timestamp":history.last().map(|s|s.ts),"connected":true,"values":values,"forecast":forecast})
 }
 
-fn session(stream: TcpStream, pn: &str, dir: &Path, history: &mut Vec<Sample>) -> io::Result<()> {
-    stream.set_nonblocking(false)?;
-    stream.set_nodelay(true)?;
-    let mut socket = DeadlineStream {
-        stream,
-        deadline: Instant::now() + Duration::from_secs(8),
-    };
-    identify(&mut socket, pn)?;
-    println!("IDENTITY_OK");
-    socket.begin();
-    if read_registers(&mut socket, 184, 1)?[&184] != 1 {
-        return Err(io::Error::other("unsupported protocol"));
-    }
-    println!("PROTOCOL_OK 1");
+fn session(
+    stream: TcpStream,
+    pending: Pending,
+    dir: &Path,
+    history: &mut Vec<Sample>,
+) -> io::Result<()> {
+    let mut socket = RecoverySocket::new(stream, Some(pending.clone()))?;
     let mut previous_day = 0;
     loop {
-        socket.begin();
+        socket.begin(Duration::from_secs(45));
+        let requested_at = now();
+        let started = Instant::now();
         let values = decode(&read_registers(&mut socket, 201, 34)?, "live");
-        let ts = now();
+        let ts = requested_at;
+        if started.elapsed() >= Duration::from_secs(8) {
+            println!(
+                "DATA_RESUMED reply_delay_seconds={}",
+                started.elapsed().as_secs()
+            );
+        }
         let v = |key: &str| values.get(key).copied().unwrap_or(0.);
         let sample = Sample {
             ts,
@@ -136,7 +113,16 @@ fn session(stream: TcpStream, pn: &str, dir: &Path, history: &mut Vec<Sample>) -
             previous_day = day;
         }
         println!("DATA_OK timestamp={:.0}", ts);
-        thread::sleep(Duration::from_secs(5));
+        let end = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < end {
+            if pending.lock().unwrap().is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::ConnectionAborted,
+                    "verified logger reconnected",
+                ));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
     }
 }
 fn main() -> io::Result<()> {
@@ -160,27 +146,101 @@ fn main() -> io::Result<()> {
             atomic(&dir, &old)?;
         }
     }
-    println!("LISTENING {} persistent collector", listener.local_addr()?);
-    for accepted in listener.incoming() {
-        match accepted {
-            Ok(stream) => {
-                match session(stream, &pn, &dir, &mut history) {
-                    Ok(()) => {}
-                    Err(e) => eprintln!("SESSION_ENDED {e}"),
-                };
-                if let Ok(b) = fs::read(dir.join("snapshot.json")) {
-                    if let Ok(mut old) = serde_json::from_slice::<Value>(&b) {
-                        old["connected"] = json!(false);
-                        let _ = atomic(&dir, &old);
-                    }
-                }
-                thread::sleep(Duration::from_secs(1));
+    println!(
+        "LISTENING {} persistent collector version={}",
+        listener.local_addr()?,
+        env!("CARGO_PKG_VERSION")
+    );
+    let pending: Pending = Arc::new(Mutex::new(None));
+    let accepting = pending.clone();
+    thread::Builder::new()
+        .name("logger-accept".into())
+        .spawn(move || accept_verified(listener, pn, accepting))?;
+    let mut waiting_since = Instant::now();
+    loop {
+        let candidate = pending.lock().unwrap().take();
+        if let Some(stream) = candidate {
+            println!("SESSION_STARTED verified_logger");
+            if let Err(error) = session(stream, pending.clone(), &dir, &mut history) {
+                eprintln!("SESSION_ENDED kind={:?} reason={error}", error.kind());
+                mark_offline(&dir, &error.to_string());
             }
-            Err(e) => {
-                eprintln!("ACCEPT_ERROR {e}");
-                thread::sleep(Duration::from_secs(1));
+            waiting_since = Instant::now();
+        } else {
+            if waiting_since.elapsed() >= Duration::from_secs(60) {
+                let age = history.last().map(|s| (now() - s.ts).max(0.) as u64);
+                eprintln!("WAITING_LOGGER last_measurement_age_seconds={age:?}");
+                waiting_since = Instant::now();
             }
+            thread::sleep(Duration::from_millis(100));
         }
     }
-    Ok(())
+}
+fn mark_offline(dir: &Path, reason: &str) {
+    if let Ok(bytes) = fs::read(dir.join("snapshot.json")) {
+        if let Ok(mut old) = serde_json::from_slice::<Value>(&bytes) {
+            old["connected"] = json!(false);
+            old["connection_status"] = json!("waiting_for_logger");
+            old["last_error"] = json!(reason);
+            let _ = atomic(dir, &old);
+        }
+    }
+}
+fn accept_verified(listener: TcpListener, pn: String, pending: Pending) {
+    // A scanner, wrong module or incomplete handshake must never occupy the
+    // active polling session or alter its snapshot. Bound unauthenticated work.
+    let workers = Arc::new(AtomicUsize::new(0));
+    for accepted in listener.incoming() {
+        let stream = match accepted {
+            Ok(s) => s,
+            Err(error) => {
+                eprintln!("ACCEPT_ERROR {error}");
+                thread::sleep(Duration::from_millis(100));
+                continue;
+            }
+        };
+        if workers.fetch_add(1, Ordering::SeqCst) >= 4 {
+            workers.fetch_sub(1, Ordering::SeqCst);
+            drop(stream);
+            continue;
+        }
+        let count = workers.clone();
+        let expected = pn.clone();
+        let slot = pending.clone();
+        let spawn = thread::Builder::new()
+            .name("logger-identify".into())
+            .spawn(move || {
+                struct Release(Arc<AtomicUsize>);
+                impl Drop for Release {
+                    fn drop(&mut self) {
+                        self.0.fetch_sub(1, Ordering::SeqCst);
+                    }
+                }
+                let _release = Release(count);
+                let result = (|| -> io::Result<TcpStream> {
+                    let mut socket = RecoverySocket::new(stream, None)?;
+                    identify_logger(&mut socket, &expected)?;
+                    socket.begin(Duration::from_secs(8));
+                    if read_registers(&mut socket, 184, 1)?[&184] != 1 {
+                        return Err(io::Error::new(
+                            io::ErrorKind::Unsupported,
+                            "unsupported protocol",
+                        ));
+                    }
+                    Ok(socket.stream)
+                })();
+                match result {
+                    Ok(stream) => {
+                        println!("IDENTITY_OK PROTOCOL_OK 1");
+                        *slot.lock().unwrap() = Some(stream);
+                    }
+                    Err(error) => {
+                        eprintln!("CANDIDATE_REJECTED kind={:?} reason={error}", error.kind())
+                    }
+                }
+            });
+        if spawn.is_err() {
+            workers.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
 }
