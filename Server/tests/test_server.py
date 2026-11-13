@@ -30,10 +30,10 @@ def wait(predicate, seconds=8):
     raise AssertionError('condition timed out')
 
 @contextlib.contextmanager
-def running_collector():
+def running_collector(extra_args=()):
     with tempfile.TemporaryDirectory() as folder:
         directory=pathlib.Path(folder);port=free_port();log=(directory/'log').open('w')
-        process=subprocess.Popen([os.environ['ENERGY_COLLECTOR'],'--bind',f'127.0.0.1:{port}','--data-dir',str(directory),'--pn','EMULATOR'],stdout=log,stderr=log)
+        process=subprocess.Popen([os.environ['ENERGY_COLLECTOR'],'--bind',f'127.0.0.1:{port}','--data-dir',str(directory),'--pn','EMULATOR',*extra_args],stdout=log,stderr=log)
         sockets=[]
         def connect(identity='EMULATOR',echo=False):
             stream=wait(lambda:socket.create_connection(('127.0.0.1',port),timeout=1));stream.settimeout(12);sockets.append(stream)
@@ -49,15 +49,48 @@ def running_collector():
         finally:
             for stream in sockets:stream.close()
             process.terminate();process.wait(timeout=5);log.close()
-def live_request(stream):
-    request=exact(stream,8)
-    if crc(request)!=0 or struct.unpack('>HH',request[2:6])!=(201,34):raise AssertionError('live request')
+def live_request(stream, heartbeat_events=None):
+    while True:
+        first=exact(stream,1)
+        if first==b'A':
+            if first+exact(stream,9)!=b'AT+HTBT?\r\n':raise AssertionError('heartbeat query')
+            stream.sendall(b'AT+HTBT:\r\n')
+            if heartbeat_events is not None:heartbeat_events.append(time.time())
+            continue
+        request=first+exact(stream,7)
+        if crc(request)!=0 or struct.unpack('>HH',request[2:6])!=(201,34):raise AssertionError('live request')
+        return
 def live_frame(load=397):
     values={213:load,215:261,217:65025,229:26}
     frame=bytes([1,3,68])+b''.join(struct.pack('>H',values.get(n,0)) for n in range(201,235))
     return frame+struct.pack('<H',crc(frame))
 
 class ServerTests(unittest.TestCase):
+    def test_heartbeat_is_periodic_and_never_fabricates_measurement_time(self):
+        with running_collector(('--heartbeat-seconds','1')) as (directory,process,connect):
+            stream=connect();events=[];live_request(stream,events);stream.sendall(live_frame())
+            path=directory/'snapshot.json';first=wait(lambda:json.loads(path.read_text()))
+            live_request(stream,events) # A second acknowledged heartbeat followed by a data request.
+            time.sleep(.1)
+            self.assertEqual(len(events),2)
+            self.assertEqual(json.loads(path.read_text())['timestamp'],first['timestamp'])
+            self.assertEqual(sum(len(p.read_text().splitlines()) for p in directory.glob('telemetry-*.jsonl')),1)
+            self.assertGreaterEqual((directory/'log').read_text().count('HEARTBEAT_OK'),2)
+            stream.sendall(live_frame(456));wait(lambda:json.loads(path.read_text())['values']['output_power']==456)
+            self.assertIsNone(process.poll())
+    def test_failed_heartbeat_leaves_last_measurement_stale_instead_of_publishing_ack(self):
+        with running_collector(('--heartbeat-seconds','1')) as (directory,process,connect):
+            stream=connect();live_request(stream);stream.sendall(live_frame())
+            path=directory/'snapshot.json';first=wait(lambda:json.loads(path.read_text()))
+            self.assertEqual(exact(stream,10),b'AT+HTBT?\r\n');stream.sendall(b':R001\r\n')
+            row=wait(lambda:(row if not (row:=json.loads(path.read_text()))['connected'] else None))
+            self.assertEqual(row['timestamp'],first['timestamp']);self.assertIn('HEARTBEAT_FAILED',(directory/'log').read_text())
+    def test_explicit_no_heartbeat_option_preserves_old_read_only_polling(self):
+        with running_collector(('--no-heartbeat',)) as (directory,process,connect):
+            stream=connect();request=exact(stream,8);self.assertEqual(crc(request),0)
+            self.assertEqual(struct.unpack('>HH',request[2:6]),(201,34));stream.sendall(live_frame())
+            wait(lambda:json.loads((directory/'snapshot.json').read_text())['connected'])
+            self.assertNotIn('HEARTBEAT_OK',(directory/'log').read_text())
     def test_delayed_partial_reply_recovers_without_fake_samples(self):
         with running_collector() as (directory,process,connect):
             stream=connect();live_request(stream);stream.sendall(live_frame())
@@ -189,6 +222,8 @@ class ServerTests(unittest.TestCase):
                     values={184:1,213:397,215:261,217:65025,229:26}
                     body=bytes([1,3,count*2])+b''.join(struct.pack('>H',values.get(n,0)) for n in range(address,address+count))
                     frame=body+struct.pack('<H',crc(body));s.sendall(frame[:2]);s.sendall(frame[2:9]);s.sendall(frame[9:])
+                    if address==184:
+                        self.assertEqual(exact(s,10),b'AT+HTBT?\r\n');s.sendall(b'AT+HTBT:\r\n')
                 return s
             try:
                 s=logger();data=wait(lambda:json.loads(snapshot.read_text()))

@@ -116,6 +116,35 @@ pub fn identify_logger<S: Read + Write>(socket: &mut S, pn: &str) -> io::Result<
         "identity response exceeds limit",
     ))
 }
+/// Consume the complete AT response before another binary inverter request.
+/// Both forms are documented / observed, including the colon-only reply captured
+/// from this user's Wi-Fi.DTU firmware 8.50.12.3. Never accept a query echo as ACK.
+pub fn heartbeat<S: Read + Write>(socket: &mut S) -> io::Result<()> {
+    socket.write_all(b"AT+HTBT?\r\n")?;
+    let mut line = Vec::new();
+    for _ in 0..512 {
+        let mut byte = [0];
+        socket.read_exact(&mut byte)?;
+        line.push(byte[0]);
+        if line.ends_with(b"\r\n") {
+            if line == b"\r\n" || line == b"AT+HTBT?\r\n" {
+                line.clear();
+                continue;
+            }
+            if line == b"AT+HTBT:\r\n" || line == b"AT+HTBT\r\n" {
+                return Ok(());
+            }
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "unrecognized heartbeat response",
+            ));
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidData,
+        "heartbeat response exceeds limit",
+    ))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,6 +153,37 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         (client, listener.accept().unwrap().0)
+    }
+    #[test]
+    fn heartbeat_accepts_observed_colon_reply_and_leaves_next_frame_intact() {
+        let mut d = Duplex {
+            read: io::Cursor::new(b"AT+HTBT:\r\nNEXT".as_slice()),
+            written: Vec::new(),
+        };
+        heartbeat(&mut d).unwrap();
+        assert_eq!(d.written, b"AT+HTBT?\r\n");
+        let mut tail = [0; 4];
+        d.read_exact(&mut tail).unwrap();
+        assert_eq!(&tail, b"NEXT");
+    }
+    #[test]
+    fn heartbeat_allows_echo_but_requires_real_acknowledgment() {
+        let mut d = Duplex {
+            read: io::Cursor::new(b"\r\nAT+HTBT?\r\nAT+HTBT\r\n".as_slice()),
+            written: Vec::new(),
+        };
+        heartbeat(&mut d).unwrap();
+        for response in [
+            b"AT+HTBT?\r\n".as_slice(),
+            b":R001\r\n",
+            b"AT+HTBT:ERROR\r\n",
+        ] {
+            let mut d = Duplex {
+                read: io::Cursor::new(response),
+                written: Vec::new(),
+            };
+            assert!(heartbeat(&mut d).is_err());
+        }
     }
     #[test]
     fn fragmented_response_survives_socket_timeouts() {

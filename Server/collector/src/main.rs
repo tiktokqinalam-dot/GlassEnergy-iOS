@@ -2,7 +2,7 @@
 mod learning;
 mod recovery;
 use glass_energy::monitor::{Sample, decode, now, read_registers};
-use recovery::{Pending, RecoverySocket, identify_logger};
+use recovery::{Pending, RecoverySocket, heartbeat, identify_logger};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -71,10 +71,23 @@ fn session(
     pending: Pending,
     dir: &Path,
     history: &mut Vec<Sample>,
+    heartbeat_interval: Option<Duration>,
 ) -> io::Result<()> {
     let mut socket = RecoverySocket::new(stream, Some(pending.clone()))?;
     let mut previous_day = 0;
+    let mut next_heartbeat = Instant::now();
     loop {
+        if let Some(interval) = heartbeat_interval {
+            if Instant::now() >= next_heartbeat {
+                socket.begin(Duration::from_secs(45));
+                if let Err(error) = heartbeat(&mut socket) {
+                    eprintln!("HEARTBEAT_FAILED kind={:?} reason={error}", error.kind());
+                    return Err(error);
+                }
+                println!("HEARTBEAT_OK");
+                next_heartbeat = Instant::now() + interval;
+            }
+        }
         socket.begin(Duration::from_secs(45));
         let requested_at = now();
         let started = Instant::now();
@@ -137,6 +150,19 @@ fn main() -> io::Result<()> {
     fs::create_dir_all(&dir)?;
     let bind = arg("--bind", "0.0.0.0:8899");
     let pn = arg("--pn", "E50000253990808091");
+    let heartbeat_interval = if args.iter().any(|a| a == "--no-heartbeat") {
+        None
+    } else {
+        let seconds: u64 = arg("--heartbeat-seconds", "60")
+            .parse()
+            .map_err(|_| io::Error::other("invalid heartbeat interval"))?;
+        if !(1..=3600).contains(&seconds) {
+            return Err(io::Error::other(
+                "heartbeat interval must be 1..3600 seconds",
+            ));
+        }
+        Some(Duration::from_secs(seconds))
+    };
     let listener = TcpListener::bind(&bind)?;
     let mut history = load_history(&dir);
     // Keep historical measurement timestamp on restart; do not fabricate fresh data.
@@ -151,6 +177,10 @@ fn main() -> io::Result<()> {
         listener.local_addr()?,
         env!("CARGO_PKG_VERSION")
     );
+    println!(
+        "HEARTBEAT_CONFIG interval_seconds={:?}",
+        heartbeat_interval.map(|d| d.as_secs())
+    );
     let pending: Pending = Arc::new(Mutex::new(None));
     let accepting = pending.clone();
     thread::Builder::new()
@@ -161,7 +191,13 @@ fn main() -> io::Result<()> {
         let candidate = pending.lock().unwrap().take();
         if let Some(stream) = candidate {
             println!("SESSION_STARTED verified_logger");
-            if let Err(error) = session(stream, pending.clone(), &dir, &mut history) {
+            if let Err(error) = session(
+                stream,
+                pending.clone(),
+                &dir,
+                &mut history,
+                heartbeat_interval,
+            ) {
                 eprintln!("SESSION_ENDED kind={:?} reason={error}", error.kind());
                 mark_offline(&dir, &error.to_string());
             }

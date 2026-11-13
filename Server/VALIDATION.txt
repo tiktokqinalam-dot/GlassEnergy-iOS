@@ -1,0 +1,8 @@
+Glass Energy Server 0.4.0 validation
+
+31 Rust tests passed: 21 core and 10 collector/transport tests.
+13 Python/API/real-socket integration tests passed against the release binary.
+Heartbeat tests use the colon response actually observed on Wi-Fi.DTU FW 8.50.12.3. They cover periodic acknowledged heartbeats, query echo rejection, preservation of the following frame, no invented measurement timestamps, explicit heartbeat failure and legacy no-heartbeat mode.
+Prior delayed-frame, verified-reconnect, CRC rejection, HTTPS/auth, history and calibration checks still pass.
+Release target x86_64-unknown-linux-musl, static ELF x86-64. Installer shell syntax checked with bash -n.
+The hardware diagnostic confirmed command support, not prevention of disconnections. Long-running real-device testing and Windows installer execution remain for the user's installation. No SSH deployment to the user VPS was performed during development.

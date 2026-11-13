@@ -95,7 +95,7 @@ p=pathlib.Path('/root/glass-energy-connection.txt');p.write_text(code+'\n');os.c
 ctx=ssl.create_default_context(cafile=cfg['cert']);ctx.check_hostname=False
 req=urllib.request.Request('https://127.0.0.1:42721/v1/snapshot',headers={'Authorization':'Bearer '+cfg['token']})
 with urllib.request.urlopen(req,context=ctx,timeout=8) as r:json.load(r)
-print('\nSERVER_INSTALLED version=0.3.0: collector TCP 8899; HTTPS API TCP 42721\n')
+print('\nSERVER_INSTALLED version=0.4.0: collector TCP 8899; HTTPS API TCP 42721\n')
 print('IPHONE_CONNECTION_CODE (private; paste into Glass Energy settings):\n'+code+'\n')
 print('The code is also saved in /root/glass-energy-connection.txt')
 PY
