@@ -106,7 +106,7 @@ import UIKit
     }
     func stop() {
         generation = UUID(); cloudTask?.cancel(); cloudTask = nil
-        collector.stop(); connected = false; status = "Обновление экрана остановлено"
+        collector.stop(); connected = false; status = snapshot?.demo == true ? "Демонстрация · не текущие показания" : "Обновление экрана остановлено"
         WidgetCenter.shared.reloadAllTimelines()
     }
     func refresh() async {
@@ -159,15 +159,16 @@ struct AppShell:View {
         NavigationStack {
             if CommandLine.arguments.contains("--preview-widgets") { WidgetPreviewGallery() }
             else {
-                ZStack {
-                    Color.energyBackground.ignoresSafeArea()
+                ZStack(alignment:.top) {
                     switch tab {
                     case .overview:OverviewPage(openSettings:{tab = .settings},openDevice:{tab = .device})
                     case .history:HistoryPage()
                     case .device:DevicePage()
                     case .settings:SettingsPage(onConnected:{tab = .overview})
                     }
-                }.safeAreaInset(edge:.bottom,spacing:0){GlassDock(selection:$tab).padding(.horizontal,20).padding(.top,8).padding(.bottom,8)}
+                }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
+                 .background(Color.energyBackground.ignoresSafeArea())
+                 .safeAreaInset(edge:.bottom,spacing:0){GlassDock(selection:$tab).padding(.horizontal,20).padding(.top,8).padding(.bottom,8)}
                  .toolbar(.hidden,for:.navigationBar)
                  .onOpenURL{url in if let host=url.host,let target=EnergyTab(rawValue:host){tab=target}}
             }
