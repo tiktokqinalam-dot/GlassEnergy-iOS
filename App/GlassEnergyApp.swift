@@ -14,6 +14,7 @@ import UIKit
     @Published var refreshing = false
     @Published var paused = false
     let collector = LocalCollector()
+    let outageActivity = OutageActivityController()
     private var widgetReload = Date.distantPast
     private var cloudTask: Task<Void, Never>?
     private var generation = UUID()
@@ -25,6 +26,7 @@ import UIKit
     private func receive(_ sample: EnergySnapshot) {
         if let previous=snapshot,!previous.demo,!sample.demo,sample.timestamp<previous.timestamp{return}
         snapshot = sample
+        outageActivity.receive(sample)
         do {
             try SharedStore.save(sample)
             widgetError = SharedStore.directory == nil ? "Общее хранилище недоступно: приложение работает, но настройки виджету не переданы. Проверьте App Groups при подписи." : nil
@@ -35,6 +37,7 @@ import UIKit
     }
     func connect(ip: String, pn: String) {
         paused = false; stop(); SharedStore.disableCloud()
+        outageActivity.useStation("local:" + ip)
         snapshot = nil; connected = true; collector.start(ip: ip, pn: pn)
     }
     func connectCloud(code: String, name: String) -> Bool {
@@ -58,6 +61,7 @@ import UIKit
         catch { status = error.localizedDescription }
     }
     private func startCloud(_ config: CloudConfig) {
+        outageActivity.useStation(config.url)
         paused = false; stop(); snapshot = nil; connected = true; status = "Подключаемся к серверу…"
         history = nil
         let run = UUID(); generation = run
@@ -157,7 +161,8 @@ struct AppShell:View {
     }()
     var body:some View {
         Group {
-            if CommandLine.arguments.contains("--preview-widgets") { WidgetPreviewGallery() }
+            if CommandLine.arguments.contains("--preview-live") { OutagePreviewPage() }
+            else if CommandLine.arguments.contains("--preview-widgets") { WidgetPreviewGallery() }
             else {
                 TabView(selection:$tab) {
                     OverviewPage(openSettings:{tab = .settings},openDevice:{tab = .device})
@@ -178,7 +183,7 @@ struct AppShell:View {
 struct PageHeading:View {
     let title:String
     var subtitle="Домашняя станция"
-    var body:some View {VStack(alignment:.leading,spacing:3){Text(subtitle).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary);Text(title).font(.system(size:27,weight:.bold,design:.rounded)).tracking(-0.5)}.frame(maxWidth:.infinity,alignment:.leading)}
+    var body:some View {VStack(alignment:.leading,spacing:3){Text(subtitle).font(.system(size:13,weight:.medium)).foregroundStyle(.secondary);Text(title).font(.system(size:30,weight:.bold,design:.rounded)).tracking(-0.5)}.frame(maxWidth:.infinity,alignment:.leading)}
 }
 struct OverviewPage:View {
     @EnvironmentObject var model:EnergyModel
@@ -186,18 +191,18 @@ struct OverviewPage:View {
     let openDevice:()->Void
     var body:some View {
         GeometryReader { geometry in
-            let compact=geometry.size.height<740
+            let compact=geometry.size.height<600
             TimelineView(.periodic(from:.now,by:5)){context in
                 ScrollView {
-                    VStack(spacing:10){
+                    VStack(spacing:12){
                         header
                         statusStrip(at:context.date)
                         if model.snapshot == nil {
                             EnergyCard {VStack(alignment:.leading,spacing:10){Text("Ваша энергия — под рукой").font(.headline);Text("Подключите домашнюю станцию, чтобы видеть заряд, потоки и историю.").font(.subheadline).foregroundStyle(.secondary);Button("Подключить сервер",action:openSettings).buttonStyle(.borderedProminent).foregroundStyle(.black)}}
                         }
                         reserve(at:context.date,compact:compact)
-                        EnergyCard(padding:12){
-                            VStack(spacing:5){HStack{Text("Потоки энергии").font(.system(size:14,weight:.semibold));Spacer();Text("Вт").font(.system(size:11)).foregroundStyle(.secondary)};FlowDiagram(snapshot:model.snapshot,compact:true,height:compact ? 144 : 166)}
+                        EnergyCard(padding:15){
+                            VStack(spacing:7){HStack{Text("Потоки энергии").font(.system(size:16,weight:.semibold));Spacer();Text("Вт").font(.system(size:12)).foregroundStyle(.secondary)};FlowDiagram(snapshot:model.snapshot,compact:compact,height:compact ? 156 : 190)}
                         }.onTapGesture(perform:openDevice).accessibilityHint("Подробные показатели станции")
                         metrics
 
@@ -210,7 +215,7 @@ struct OverviewPage:View {
         HStack {
             PageHeading(title:"Моя энергия")
             Button {Task{await model.refresh()}} label:{
-                ZStack{Circle().fill(Color.energyCard);if model.refreshing{ProgressView().tint(.energyOrange)}else{Image(systemName:"arrow.clockwise").font(.system(size:17,weight:.medium)).foregroundStyle(Color.energyOrange)}}.frame(width:42,height:42)
+                ZStack{Circle().fill(Color.energyCard);if model.refreshing{ProgressView().tint(.energyOrange)}else{Image(systemName:"arrow.clockwise").font(.system(size:17,weight:.medium)).foregroundStyle(Color.energyOrange)}}.frame(width:46,height:46)
             }.buttonStyle(.plain).disabled(model.refreshing || model.snapshot?.demo == true).accessibilityLabel("Обновить показания и историю")
         }
     }
@@ -223,38 +228,38 @@ struct OverviewPage:View {
             Spacer(minLength:8)
             if let s {Image(systemName:"clock");Text(s.timestamp.formatted(date:.omitted,time:.standard)).monospacedDigit()}
             else{Text("Подключение в настройках")}
-        }.font(.system(size:11)).foregroundStyle(.secondary).padding(.horizontal,3)
+        }.font(.system(size:12)).foregroundStyle(.secondary).padding(.horizontal,3)
     }
     private func reserve(at date:Date,compact:Bool)->some View {
         let s=model.snapshot
         let stale=s.map{!$0.demo && $0.stale(at:date)} ?? true
-        return EnergyCard(padding:13){
-            VStack(spacing:8){
-                HStack{Text("Ваш резерв").font(.system(size:14,weight:.semibold));Spacer();Text(energyNumber(s?.value("battery_voltage"),suffix:"В",decimals:1)).font(.system(size:18,weight:.semibold,design:.rounded)).monospacedDigit()}
+        return EnergyCard(padding:15){
+            VStack(spacing:10){
+                HStack{Text("Ваш резерв").font(.system(size:16,weight:.semibold));Spacer();Text(energyNumber(s?.value("battery_voltage"),suffix:"В",decimals:1)).font(.system(size:21,weight:.semibold,design:.rounded)).monospacedDigit()}
                 HStack(spacing:18){
-                    BatteryRing(percent:s?.percent).frame(width:compact ? 82 : 108,height:compact ? 82 : 108)
+                    BatteryRing(percent:s?.percent).frame(width:compact ? 92 : 118,height:compact ? 92 : 118)
                     VStack(alignment:.leading,spacing:7){
-                        Text(stale ? "Последнее измерение" : s?.status ?? "Ожидаем измерения").font(.system(size:14,weight:.semibold)).foregroundStyle(stale ? Color.secondary : .energyOrange).fixedSize(horizontal:false,vertical:true)
-                        Text(energyNumber(s?.value("battery_average_power"),suffix:"Вт")).font(.system(size:23,weight:.semibold,design:.rounded)).monospacedDigit()
-                        Text("Мощность батареи").font(.system(size:10)).foregroundStyle(.secondary)
+                        Text(stale ? "Последнее измерение" : s?.status ?? "Ожидаем измерения").font(.system(size:16,weight:.semibold)).foregroundStyle(stale ? Color.secondary : .energyOrange).fixedSize(horizontal:false,vertical:true)
+                        Text(energyNumber(s?.value("battery_average_power"),suffix:"Вт")).font(.system(size:29,weight:.semibold,design:.rounded)).monospacedDigit()
+                        Text("Мощность батареи").font(.system(size:12)).foregroundStyle(.secondary)
                     }.frame(maxWidth:.infinity,alignment:.leading)
                 }
                 Rectangle().fill(.primary.opacity(0.07)).frame(height:0.6)
                 HStack(alignment:.top,spacing:14){
-                    estimate(s?.gridSupportingHome == true ? "Работа станции" : "Резерв при текущей нагрузке",stale ? "—" : s?.reserveHeadline ?? "—")
+                    estimate(s?.gridSupportingHome == true ? "Работа станции" : "При текущей нагрузке",stale ? "—" : s?.reserveHeadline ?? "—")
                     estimate(s?.chargeScenario == false ? "До полного заряда" : "Зарядка батареи",stale ? "—" : s?.chargeHeadline ?? "—")
                 }
             }.opacity(stale ? 0.70 : 1)
         }.onTapGesture(perform:openDevice)
     }
     private func estimate(_ title:String,_ value:String)->some View {
-        VStack(alignment:.leading,spacing:4){Text(title).font(.system(size:10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8);Text(value).font(.system(size:16,weight:.semibold,design:.rounded)).lineLimit(1).minimumScaleFactor(0.7)}.frame(maxWidth:.infinity,alignment:.leading)
+        VStack(alignment:.leading,spacing:5){Text(title).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85);Text(value).font(.system(size:18,weight:.semibold,design:.rounded)).lineLimit(2).minimumScaleFactor(0.85)}.frame(maxWidth:.infinity,alignment:.leading)
     }
     private var metrics:some View {
-        EnergyCard(padding:10){HStack(spacing:0){metric("Выход","output_voltage","В",1);metric("Частота","output_frequency","Гц",1);metric("Нагрузка","load_percent","%",0);metric("Температура","inverter_temperature","°C",0)}}
+        EnergyCard(padding:13){HStack(spacing:0){metric("Выход","output_voltage","В",1);metric("Частота","output_frequency","Гц",1);metric("Нагрузка","load_percent","%",0);metric("Температура","inverter_temperature","°C",0)}}
     }
     private func metric(_ title:String,_ key:String,_ unit:String,_ decimals:Int)->some View {
-        VStack(spacing:5){Text(title).font(.system(size:9)).foregroundStyle(.secondary).lineLimit(1);Text(energyNumber(model.snapshot?.value(key),suffix:unit,decimals:decimals)).font(.system(size:14,weight:.semibold,design:.rounded)).lineLimit(1).minimumScaleFactor(0.65)}.frame(maxWidth:.infinity)
+        VStack(spacing:5){Text(title).font(.system(size:11)).foregroundStyle(.secondary).lineLimit(1);Text(energyNumber(model.snapshot?.value(key),suffix:unit,decimals:decimals)).font(.system(size:17,weight:.semibold,design:.rounded)).lineLimit(1).minimumScaleFactor(0.65)}.frame(maxWidth:.infinity)
     }
 }
 
@@ -361,8 +366,8 @@ struct SettingsPage:View {
     @EnvironmentObject var model:EnergyModel
     let onConnected:()->Void
     @AppStorage("appearance") private var appearance="dark"
-    @AppStorage("loggerIP") private var ip="192.168.0.119"
-    @AppStorage("loggerPN") private var pn="E50000253990808091"
+    @AppStorage("loggerIP") private var ip="192.168.0.100"
+    @AppStorage("loggerPN") private var pn=""
     @State private var profiles=SharedStore.loadCloudProfiles()
     @State private var code=""
     @State private var name="Домашняя станция"
@@ -383,9 +388,10 @@ struct SettingsPage:View {
                     VStack(spacing:12){TextField("Название",text:$name).textFieldStyle(.roundedBorder);SecureField("Код GLASS1",text:$code).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder);Button("Сохранить и подключить"){if model.connectCloud(code:code,name:name){code="";profiles=SharedStore.loadCloudProfiles();onConnected()}}.buttonStyle(.borderedProminent).foregroundStyle(.black).frame(maxWidth:.infinity);Text("Код содержит ключ доступа. Не публикуйте его.").font(.caption2).foregroundStyle(.secondary)}.padding(.top,12)
                 }.font(.subheadline)
             }}
+            OutageSettingsCard(controller:model.outageActivity)
             EnergyCard{VStack(alignment:.leading,spacing:14){Label("Внешний вид",systemImage:"circle.lefthalf.filled").font(.system(size:15,weight:.semibold));Picker("Оформление",selection:$appearance){Text("Система").tag("system");Text("Тёмное").tag("dark");Text("Светлое").tag("light")}.pickerStyle(.segmented)}}
             EnergyCard{VStack(alignment:.leading,spacing:12){Label("Обновление",systemImage:"arrow.triangle.2.circlepath").font(.system(size:15,weight:.semibold));Text("На экране — каждые 5 секунд. История — раз в 5 минут. Сервер продолжает сбор при закрытом приложении.").font(.caption).foregroundStyle(.secondary);Button(model.paused ? "Возобновить обновление экрана" : "Приостановить обновление экрана"){if model.paused{model.paused=false;model.resume()}else{model.pause()}}.font(.subheadline)}}
-            EnergyCard{VStack(alignment:.leading,spacing:12){Label("Виджеты",systemImage:"rectangle.grid.1x2").font(.system(size:15,weight:.semibold));Text("Удерживайте экран Домой → Изменить → Добавить виджет → Glass Energy. Доступны три размера и виджеты экрана блокировки.").font(.caption).foregroundStyle(.secondary);Text("Частотой обновления управляет iOS, обычно это 15–60 минут. На виджетах экрана Домой указано время снимка.").font(.caption2).foregroundStyle(.secondary);if let error=model.widgetError{Text(error).font(.caption2).foregroundStyle(.secondary)}}}
+            EnergyCard{VStack(alignment:.leading,spacing:12){Label("Виджеты",systemImage:"rectangle.grid.1x2").font(.system(size:15,weight:.semibold));Text("Удерживайте экран Домой → Изменить → Добавить виджет → Glass Energy. Доступны три размера и виджеты экрана блокировки.").font(.caption).foregroundStyle(.secondary);Text("Виджет сам запрашивает показания с сервера. Запрошенный интервал — 5 минут; фактический график выбирает iOS. Всегда проверяйте время снимка.").font(.caption2).foregroundStyle(.secondary);if let error=model.widgetError{Text(error).font(.caption2).foregroundStyle(.secondary)}}}
             EnergyCard{DisclosureGroup("Прямое домашнее подключение"){
                 VStack(alignment:.leading,spacing:12){TextField("IP логгера",text:$ip).keyboardType(.decimalPad).textFieldStyle(.roundedBorder);TextField("Номер модуля",text:$pn).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder);Text("Переключает логгер с VPS на iPhone и работает только при открытом приложении.").font(.caption).foregroundStyle(.secondary);Button("Переключить на прямой Wi-Fi"){directConfirm=true}}.padding(.top,12)
             }.font(.subheadline)}
@@ -405,5 +411,22 @@ struct WidgetPreviewGallery:View {
             EnergyWidgetContent(snapshot:.designPreview,size:.medium).padding(16).frame(height:158).background(Color.energyCard,in:RoundedRectangle(cornerRadius:24))
             EnergyWidgetContent(snapshot:.designPreview,size:.large).padding(18).frame(height:290).background(Color.energyCard,in:RoundedRectangle(cornerRadius:26))
         }.padding(20)}.background(Color.energyBackground).toolbar(.hidden,for:.navigationBar)
+    }
+}
+
+struct OutagePreviewPage:View {
+    private var state:OutageActivityAttributes.ContentState {
+        .init(phase:"outage",measurementTimestamp:Date().timeIntervalSince1970,observedSince:Date().addingTimeInterval(-600).timeIntervalSince1970,percent:78,loadWatts:472,runtimeMinutes:225)
+    }
+    var body:some View {
+        ScrollView { VStack(alignment:.leading,spacing:22){
+            PageHeading(title:"Карточка отключения",subtitle:"Предпросмотр · не событие вашей станции")
+            HStack{Image(systemName:"bolt.fill").foregroundStyle(Color.energyOrange);Spacer();Text("78 %").monospacedDigit()}.padding(.horizontal,22).frame(width:240,height:52).background(.black,in:Capsule()).frame(maxWidth:.infinity)
+            Text("Экран блокировки").font(.headline)
+            OutageCardView(state:state).background(Color.energyCard,in:RoundedRectangle(cornerRadius:24))
+            Text("Если приложение закрыто и данные перестали поступать").font(.subheadline).foregroundStyle(.secondary)
+            OutageCardView(state:state,stale:true).background(Color.energyCard,in:RoundedRectangle(cornerRadius:24))
+            Text("Одна карточка на отключение. Возврат сети или зарядка закрывают её. Обычные уведомления и звуки не отправляются.").font(.subheadline).foregroundStyle(.secondary)
+        }.padding(18)}.background(Color.energyBackground)
     }
 }

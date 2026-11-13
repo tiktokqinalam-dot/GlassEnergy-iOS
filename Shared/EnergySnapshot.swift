@@ -21,7 +21,7 @@ struct EnergySnapshot: Codable {
     // substantial battery discharge still counts in SBU / hybrid operation.
     var gridSupportingHome: Bool {
         let load = max(0,value("output_power") ?? 0)
-        let smallDraw = batteryPower >= -max(75,load*0.20)
+        let smallDraw = batteryPower >= -max(120,load*0.20)
         let gridImport = value("grid_power") ?? 0
         let bypass = value("operating_mode") == 2 && (value("grid_voltage") ?? 0) > 80
         return smallDraw && (gridImport > max(20,load*0.75) || bypass)

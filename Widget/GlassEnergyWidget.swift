@@ -25,7 +25,7 @@ struct EnergyProvider: TimelineProvider {
             if let snapshot, snapshot.timestamp.addingTimeInterval(31) > now {
                 entries.append(EnergyEntry(date: snapshot.timestamp.addingTimeInterval(31), snapshot: snapshot, fetchFailed: failed))
             }
-            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(900))))
+            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(300))))
         }
     }
 
@@ -51,7 +51,7 @@ struct EnergyWidgetView: View {
         }.containerBackground(Color.energyBackground,for:.widget).widgetURL(URL(string:"glassenergy://overview"))
     }
 }
-@main struct GlassEnergyWidget: Widget {
+struct GlassEnergyWidget: Widget {
     let kind = "GlassEnergyWidget"
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: EnergyProvider()) { entry in EnergyWidgetView(entry: entry) }
@@ -59,4 +59,8 @@ struct EnergyWidgetView: View {
             .description("Заряд, напряжение, прогноз и потоки энергии. С сервером обновляется самостоятельно; без него — последний снимок.")
             .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular,.accessoryCircular,.accessoryInline])
     }
+}
+
+@main struct GlassEnergyWidgets: WidgetBundle {
+    var body: some Widget { GlassEnergyWidget(); OutageLiveActivity() }
 }

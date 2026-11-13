@@ -8,9 +8,9 @@ objects={}
 def add(key,text):objects[ID(key)]=text;return ID(key)
 def arr(xs):return '('+','.join(xs)+',)' if xs else '()'
 def q(s):return json.dumps(s,ensure_ascii=False)
-shared=['Shared/EnergySnapshot.swift','Shared/SharedStore.swift','Shared/EnergyViews.swift','Shared/CloudConfig.swift','Shared/CloudClient.swift','Shared/Modbus.swift']
-app=['App/GlassEnergyApp.swift','App/LocalCollector.swift']+shared
-widget=['Widget/GlassEnergyWidget.swift']+shared
+shared=['Shared/EnergySnapshot.swift','Shared/SharedStore.swift','Shared/EnergyViews.swift','Shared/CloudConfig.swift','Shared/CloudClient.swift','Shared/Modbus.swift','Shared/GridEventMonitor.swift','Shared/OutageActivityAttributes.swift','Shared/OutageActivityViews.swift']
+app=['App/GlassEnergyApp.swift','App/LocalCollector.swift','App/OutageActivityController.swift']+shared
+widget=['Widget/GlassEnergyWidget.swift','Widget/OutageLiveActivity.swift']+shared
 resources=['App/registers.json','App/Assets.xcassets','App/PrivacyInfo.xcprivacy']
 allfiles=sorted(set(app+widget+resources+['App/Info.plist','Widget/Info.plist','App/GlassEnergy.entitlements','Widget/GlassEnergy.entitlements']))
 for path in allfiles:
@@ -49,11 +49,11 @@ project=R/'GlassEnergy.xcodeproj';project.mkdir(exist_ok=True)
 scheme=project/'xcshareddata/xcschemes';scheme.mkdir(parents=True,exist_ok=True)
 (scheme/'GlassEnergy.xcscheme').write_text(f'''<?xml version="1.0" encoding="UTF-8"?>
 <Scheme LastUpgradeVersion="1600" version="1.3"><BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries><BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{ID('target:App')}" BuildableName="GlassEnergy.app" BlueprintName="GlassEnergy" ReferencedContainer="container:GlassEnergy.xcodeproj"/></BuildActionEntry></BuildActionEntries></BuildAction><LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES"><BuildableProductRunnable runnableDebuggingMode="0"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{ID('target:App')}" BuildableName="GlassEnergy.app" BlueprintName="GlassEnergy" ReferencedContainer="container:GlassEnergy.xcodeproj"/></BuildableProductRunnable></LaunchAction><ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES"/><AnalyzeAction buildConfiguration="Debug"/><ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/></Scheme>''')
-base={'CFBundleDevelopmentRegion':'ru','CFBundleExecutable':'$(EXECUTABLE_NAME)','CFBundleIdentifier':'$(PRODUCT_BUNDLE_IDENTIFIER)','CFBundleInfoDictionaryVersion':'6.0','CFBundleName':'$(PRODUCT_NAME)','CFBundleShortVersionString':'0.5.0','CFBundleVersion':'6','GlassEnergyAppGroup':'group.com.glassenergy.home','NSAppTransportSecurity':{'NSAllowsArbitraryLoads':True}}
+base={'CFBundleDevelopmentRegion':'ru','CFBundleExecutable':'$(EXECUTABLE_NAME)','CFBundleIdentifier':'$(PRODUCT_BUNDLE_IDENTIFIER)','CFBundleInfoDictionaryVersion':'6.0','CFBundleName':'$(PRODUCT_NAME)','CFBundleShortVersionString':'0.6.0','CFBundleVersion':'7','GlassEnergyAppGroup':'group.com.glassenergy.home','NSAppTransportSecurity':{'NSAllowsArbitraryLoads':True}}
 for target in ['App','Widget']:
  info=dict(base);info['CFBundleDisplayName']='Glass Energy';info['CFBundlePackageType']='APPL' if target=='App' else 'XPC!'
  if target=='App':
-  info.update({'LSRequiresIPhoneOS':True,'NSLocalNetworkUsageDescription':'Подключение к вашему Wi‑Fi-логгеру инвертора для чтения показаний в домашней сети.','UILaunchScreen':{},'UISupportedInterfaceOrientations':['UIInterfaceOrientationPortrait'],'CFBundleURLTypes':[{'CFBundleURLSchemes':['glassenergy']}],'UIApplicationSceneManifest':{'UIApplicationSupportsMultipleScenes':False}})
+  info.update({'NSSupportsLiveActivities':True,'LSRequiresIPhoneOS':True,'NSLocalNetworkUsageDescription':'Подключение к вашему Wi‑Fi-логгеру инвертора для чтения показаний в домашней сети.','UILaunchScreen':{},'UISupportedInterfaceOrientations':['UIInterfaceOrientationPortrait'],'CFBundleURLTypes':[{'CFBundleURLSchemes':['glassenergy']}],'UIApplicationSceneManifest':{'UIApplicationSupportsMultipleScenes':False}})
  else:info['NSExtension']={'NSExtensionPointIdentifier':'com.apple.widgetkit-extension'}
  (R/target/'Info.plist').write_bytes(plistlib.dumps(info))
  (R/target/'GlassEnergy.entitlements').write_bytes(plistlib.dumps({'com.apple.security.application-groups':['group.com.glassenergy.home']}))

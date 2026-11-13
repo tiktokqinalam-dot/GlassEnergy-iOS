@@ -40,9 +40,9 @@ struct EnergyNode: View {
     var small = false
     var body: some View {
         VStack(spacing:3) {
-            Image(systemName:symbol).font(.system(size:small ? 17 : 19,weight:.medium)).foregroundStyle(Color.energyOrange)
-            Text(title).font(.system(size:small ? 10 : 11)).foregroundStyle(.secondary).lineLimit(1)
-            Text(energyNumber(watts.map(abs),suffix:"Вт")).font(.system(size:small ? 16 : 18,weight:.semibold,design:.rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+            Image(systemName:symbol).font(.system(size:small ? 19 : 23,weight:.medium)).foregroundStyle(Color.energyOrange)
+            Text(title).font(.system(size:small ? 11 : 13)).foregroundStyle(.secondary).lineLimit(1)
+            Text(energyNumber(watts.map(abs),suffix:"Вт")).font(.system(size:small ? 18 : 22,weight:.semibold,design:.rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
         }.frame(width:small ? 78 : 92).accessibilityElement(children:.combine)
     }
 }
@@ -62,10 +62,10 @@ struct FlowDiagram: View {
                 Image(systemName:"bolt.fill").font(.system(size:compact ? 18 : 22,weight:.semibold)).foregroundStyle(Color.energyOrange)
                     .frame(width:compact ? 36 : 47,height:compact ? 36 : 47).background(Color.energyOrange.opacity(0.10),in:RoundedRectangle(cornerRadius:16,style:.continuous))
                     .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(Color.energyOrange.opacity(0.2),lineWidth:0.7)).position(center)
-                EnergyNode(title:"Солнце",symbol:"sun.max",watts:snapshot?.value("pv_power"),small:compact).position(x:width/2,y:29)
+                EnergyNode(title:"Солнце",symbol:"sun.max",watts:snapshot?.value("pv_power"),small:compact).position(x:width/2,y:compact ? 30 : 35)
                 EnergyNode(title:"Сеть",symbol:"powerplug",watts:snapshot?.value("grid_power"),small:compact).position(x:43,y:height/2)
                 EnergyNode(title:"Дом",symbol:"house",watts:snapshot?.value("output_power"),small:compact).position(x:width-43,y:height/2)
-                EnergyNode(title:(snapshot?.batteryPower ?? 0)>20 ? "В батарею" : "Из батареи",symbol:"battery.75percent",watts:snapshot?.value("battery_average_power"),small:compact).position(x:width/2,y:height-29)
+                EnergyNode(title:(snapshot?.batteryPower ?? 0)>20 ? "В батарею" : "Из батареи",symbol:"battery.75percent",watts:snapshot?.value("battery_average_power"),small:compact).position(x:width/2,y:height-(compact ? 30 : 35))
             }
         }.frame(height:height ?? (compact ? 166 : 186))
     }
