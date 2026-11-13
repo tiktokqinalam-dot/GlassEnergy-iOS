@@ -17,8 +17,8 @@ for kind,shots in [('iPhone-14-Pro',['overview','history','device','settings','w
         command('xcrun','simctl','install',device,str(app))
         for tab in shots:
             args=['--demo','--preview-widgets'] if tab=='widgets' else ['--demo','--preview-tab',tab]
-            command('xcrun','simctl','launch','--terminate-running-process',device,'com.glassenergy.home',*args)
-            time.sleep(5 if tab=='overview' else 3)
+            command('xcrun','simctl','launch','--terminate-running-process',device,'com.glassenergy.home',*args,'-AppleLanguages','(ru)','-AppleLocale','ru_RU')
+            time.sleep(20 if tab=='history' else 10)
             command('xcrun','simctl','io',device,'screenshot',str(out/(kind+'-'+tab+'.png')))
     finally:
         subprocess.run(['xcrun','simctl','shutdown',device],check=False,timeout=15)
