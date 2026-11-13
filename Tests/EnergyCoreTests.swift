@@ -100,5 +100,30 @@ final class EnergyCoreTests: XCTestCase {
         XCTAssertThrowsError(try wrong.validated())
     }
 
+    func testGridSupplySmallDrawIsNotBackupCountdown() {
+        var s = EnergySnapshot(timestamp:Date(),values:["grid_power":462,"output_power":445,"battery_average_power":-39,"battery_voltage":28.2])
+        s.runtimeMinutes = 5235; s.runtimeScenario = false
+        XCTAssertTrue(s.gridSupportingHome)
+        XCTAssertEqual(s.status,"Питание от сети")
+        XCTAssertNil(s.displayedRuntimeMinutes)
+        XCTAssertEqual(s.batteryPower,-39)
+        s.values["battery_average_power"] = -500
+        XCTAssertFalse(s.gridSupportingHome)
+        XCTAssertEqual(s.status,"Питает ваш дом")
+        XCTAssertEqual(s.displayedRuntimeMinutes,5235)
+    }
+    func testGridVoltageAloneDoesNotHideSBUDischarge() {
+        var s = EnergySnapshot(timestamp:Date(),values:["grid_voltage":230,"operating_mode":3,"grid_power":0,"output_power":445,"battery_average_power":-500])
+        XCTAssertFalse(s.gridSupportingHome)
+        s.values["battery_average_power"] = -39
+        XCTAssertFalse(s.gridSupportingHome)
+        XCTAssertNil(s.displayedRuntimeMinutes)
+        XCTAssertEqual(s.status,"Небольшой расход батареи")
+    }
+    func testBypassWithMissingGridWattReadingIsRecognized() {
+        let s = EnergySnapshot(timestamp:Date(),values:["grid_voltage":230,"operating_mode":2,"output_power":445,"battery_average_power":-39])
+        XCTAssertTrue(s.gridSupportingHome)
+    }
+
 }
 

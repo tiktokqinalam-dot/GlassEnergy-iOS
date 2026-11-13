@@ -56,6 +56,10 @@ struct CloudPayload: Decodable {
         snapshot.chargeMinutes = forecast?.charge_minutes.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
         snapshot.runtimeScenario = forecast?.runtime_scenario ?? true
         snapshot.chargeScenario = forecast?.charge_scenario ?? true
+        if snapshot.gridSupportingHome || snapshot.lowPowerDischarge {
+            snapshot.runtimeScenario = true
+            snapshot.runtimeMinutes = nil
+        }
         snapshot.cloudConnected = connected && fresh
         snapshot.forecastMethod = forecast?.method
         snapshot.matchingCycles = forecast?.matching_cycles

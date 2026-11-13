@@ -185,7 +185,13 @@ struct DashboardView: View {
                 BatteryRing(percent: model.snapshot?.percent).frame(width: 174, height: 174).frame(maxWidth: .infinity)
                 Text(model.snapshot?.status ?? "Ожидаем измерения").font(.subheadline.weight(.semibold)).foregroundStyle(Color.energyOrange).frame(maxWidth: .infinity)
                 Divider().overlay(.white.opacity(0.04))
-                EstimateText(label: model.snapshot?.runtimeScenario == false ? "До отключения" : "Если питать дом от батареи", minutes: model.snapshot?.runtimeMinutes)
+                if let sample = model.snapshot, sample.gridSupportingHome {
+                    VStack(alignment:.leading,spacing:3) {
+                        Text("Работа от сети").font(.caption).foregroundStyle(.secondary)
+                        Text("Обратный отсчёт не идёт").font(.system(size:20,weight:.semibold))
+                        Text("Небольшой расход батареи не равен нагрузке дома при отключении сети.").font(.caption2).foregroundStyle(.secondary)
+                    }
+                } else { EstimateText(label: model.snapshot?.runtimeLabel ?? "Если питать дом от батареи", minutes: model.snapshot?.displayedRuntimeMinutes) }
                 if model.snapshot?.chargeComplete == true { Text("Батарея заряжена").font(.headline) } else { EstimateText(label: model.snapshot?.chargeScenario == false ? "До полного заряда" : "Если заряжать на 60 А", minutes: model.snapshot?.chargeMinutes) }
                 Text("Время ориентировочное · низкая точность\nПрогноз по напряжению и измеренной энергии, независимо от процента инвертора.").font(.caption2).foregroundStyle(.secondary)
             }

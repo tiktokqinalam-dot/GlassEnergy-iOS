@@ -16,8 +16,23 @@ struct EnergySnapshot: Codable {
     func value(_ key: String) -> Double? { values[key].flatMap { $0.isFinite ? $0 : nil } }
     var percent: Double? { value("battery_percent").flatMap { (0...100).contains($0) ? $0 : nil } }
     var batteryPower: Double { value("battery_average_power") ?? 0 }
+    // A small DC draw during grid supply is not the house's backup demand.
+    // Do not erase this measurement or mistake grid availability for bypass:
+    // substantial battery discharge still counts in SBU / hybrid operation.
+    var gridSupportingHome: Bool {
+        let load = max(0,value("output_power") ?? 0)
+        let smallDraw = batteryPower >= -max(75,load*0.20)
+        let gridImport = value("grid_power") ?? 0
+        let bypass = value("operating_mode") == 2 && (value("grid_voltage") ?? 0) > 80
+        return smallDraw && (gridImport > max(20,load*0.75) || bypass)
+    }
+    var lowPowerDischarge: Bool { batteryPower < -20 && abs(batteryPower) < 75 }
+    var runtimeLabel: String { gridSupportingHome ? "Автономность при отключении сети" : runtimeScenario ? "Если питать дом от батареи" : "До отключения" }
+    var displayedRuntimeMinutes: Double? { gridSupportingHome || lowPowerDischarge ? nil : runtimeMinutes }
     var status: String {
-        batteryPower < -20 ? "Питает ваш дом" : batteryPower > 20 ? "Батарея заряжается" : "Батарея в ожидании"
+        if gridSupportingHome { return batteryPower > 20 ? "От сети · батарея заряжается" : "Питание от сети" }
+        if lowPowerDischarge { return "Небольшой расход батареи" }
+        return batteryPower < -20 ? "Питает ваш дом" : batteryPower > 20 ? "Батарея заряжается" : "Батарея в ожидании"
     }
     func stale(at date: Date = Date()) -> Bool { demo || cloudConnected == false || date.timeIntervalSince(timestamp) > 30 || timestamp.timeIntervalSince(date) > 60 }
     static var preview: Self {
@@ -75,11 +90,12 @@ struct EnergyEstimator {
             high = min(capacity, max(low, high + wh * (wh > 0 ? 0.98 : 0.95)))
         }
         if voltage <= 23.4 && power < -20 { low = 0; high = min(high, capacity*0.05) }
-        let demand = power < -20 ? abs(power) : max(30, load / 0.88 + 35)
+        let actualDischarge = power < -20 && !source.gridSupportingHome && !source.lowPowerDischarge
+        let demand = actualDischarge ? abs(power) : max(30, load / 0.88 + 35)
         snapshot.runtimeMinutes = ((low + high)/2) / demand * 60
         let chargeWatts = power > 20 ? power : voltage*60*0.90
         snapshot.chargeMinutes = max(0, capacity - (low+high)/2) / chargeWatts * 60
-        snapshot.runtimeScenario = power >= -20
+        snapshot.runtimeScenario = !actualDischarge
         snapshot.chargeScenario = power <= 20
         last = source
         return snapshot
