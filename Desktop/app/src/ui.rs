@@ -976,7 +976,7 @@ impl GlassApp {
    ui.checkbox(&mut self.confirm_empty,"Только что было отключение из-за разряда");if ui.add_enabled(self.confirm_empty&&!s.demo,egui::Button::new("Запомнить окончание разряда")).clicked(){self.message=match self.monitor.mark_terminal("empty"){Ok(())=>{self.confirm_empty=false;if s.cloud_mode {"Запрос отметки отправлен на VPS.".into()} else {"Окончание разряда сохранено.".into()}},Err(e)=>e.to_string()};}
    if s.cloud_mode && ui.button("Отменить последнюю серверную отметку").clicked(){let _=self.monitor.mark_terminal("undo");} ui.label(&s.error);
    ui.label(format!("Отмеченных завершений: {}. Не ориентируйтесь только на проценты инвертора при отметке полного заряда.",s.marks.len()));
-  });ui.add_space(18.);if ui.add_sized([ui.available_width(),40.],egui::Button::new(egui::RichText::new("Сохранить").font(semi(16.)).color(rgb(25,16,12))).fill(p.accent).corner_radius(8)).clicked(){if self.ip_edit.parse::<std::net::Ipv4Addr>().is_ok()&&!self.pn_edit.is_empty(){let changed=self.settings.ip!=self.ip_edit||self.settings.pn!=self.pn_edit;self.settings.ip=self.ip_edit.clone();self.settings.pn=self.pn_edit.clone();self.message=match self.monitor.save_config(&self.settings){Ok(())=>{ui.ctx().set_zoom_factor(self.settings.scale);if changed{"Сохранено. Перезапустите для нового адреса.".into()}else{"Сохранено".into()}},Err(e)=>e.to_string()};}else{self.message="Проверьте IP и номер модуля".into();}}
+  });ui.add_space(18.);if ui.add_sized([ui.available_width(),40.],egui::Button::new(egui::RichText::new("Сохранить").font(semi(16.)).color(rgb(25,16,12))).fill(p.accent).corner_radius(8)).clicked(){if self.settings.server_mode || (self.ip_edit.parse::<std::net::Ipv4Addr>().is_ok()&&!self.pn_edit.is_empty()){let changed=!self.settings.server_mode && (self.settings.ip!=self.ip_edit||self.settings.pn!=self.pn_edit);if self.ip_edit.parse::<std::net::Ipv4Addr>().is_ok(){self.settings.ip=self.ip_edit.clone();self.settings.pn=self.pn_edit.clone();}self.message=match self.monitor.save_config(&self.settings){Ok(())=>{ui.ctx().set_zoom_factor(self.settings.scale);if changed{"Сохранено. Перезапустите для нового адреса.".into()}else{"Сохранено".into()}},Err(e)=>e.to_string()};}else{self.message="Проверьте IP и номер модуля".into();}}
   if !self.message.is_empty(){ui.label(egui::RichText::new(&self.message).font(regular(14.)).color(p.accent));}
         });
     }
@@ -1176,7 +1176,7 @@ fn theme_visuals(dark: bool) -> egui::Visuals {
     }
     if dark {
         v.window_fill = rgb(22, 23, 26);
-        v.panel_fill = rgb_a(13, 15, 19, alpha);
+        v.panel_fill = rgb(13, 15, 19);
         v.extreme_bg_color = rgb(13, 14, 17);
         v.widgets.inactive.bg_fill = rgb(33, 34, 38);
         v.widgets.inactive.weak_bg_fill = rgb(33, 34, 38);
