@@ -122,7 +122,7 @@ struct EnergyWidgetContent: View {
                     if size != .small { Text(energyNumber(s.value("battery_voltage"),suffix:"В",decimals:1)).font(.system(size:12,weight:.medium)).monospacedDigit() }
                 }
                 if size == .small {
-                    BatteryRing(percent:s.percent,compact:true).frame(width:75,height:75).frame(maxWidth:.infinity)
+                    BatteryRing(percent:s.percent,compact:true).frame(width:66,height:66).frame(maxWidth:.infinity)
                     Text(energyNumber(s.value("battery_voltage"),suffix:"В",decimals:1)).font(.system(size:12,weight:.semibold)).frame(maxWidth:.infinity)
                 } else {
                     HStack(spacing:14) {
