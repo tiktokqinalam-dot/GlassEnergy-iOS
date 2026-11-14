@@ -1,0 +1,41 @@
+name: Build Car Trader unsigned IPA
+on:
+  push:
+    branches: [build/motorly-ios-20261114]
+    paths: [car-trader-source.zip, .github/workflows/car-trader.yml]
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q car-trader-source.zip -d game
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Dependencies
+        working-directory: game
+        run: flutter pub get
+      - name: Tests
+        working-directory: game
+        run: flutter test
+      - name: Build device app
+        working-directory: game
+        run: flutter build ios --release --no-codesign
+      - name: Package unsigned IPA
+        working-directory: game
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/
+          find build/ipa/Payload -name _CodeSignature -type d -prune -exec rm -rf {} +
+          find build/ipa/Payload -name embedded.mobileprovision -delete
+          cd build/ipa
+          zip -qry CarTrader-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CarTrader-unsigned-IPA
+          path: game/build/ipa/CarTrader-unsigned.ipa
+          if-no-files-found: error
